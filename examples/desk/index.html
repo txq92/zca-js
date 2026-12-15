@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="vi">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width,initial-scale=1" />
+        <title>Zalo Desk · Bản tin</title>
+        <link rel="stylesheet" href="/style.css" />
+        <link rel="icon" href="data:," />
+    </head>
+    <body>
+        <aside>
+            <div class="brand"><span data-icon="messages-square"></span>Zalo<span>Desk</span></div>
+            <small>KHÔNG GIAN LÀM VIỆC</small>
+            <nav>
+                <button data-page="compose" data-icon="send">Soạn bản tin</button>
+                <button data-page="inbox" data-icon="message-circle">Tin nhắn</button>
+                <button data-page="groups" data-icon="users">Nhóm</button>
+                <button data-page="schedule" data-icon="history">Lịch gửi</button>
+                <button data-page="library" data-icon="bookmark">Mẫu bản tin</button>
+            </nav>
+            <footer>
+                <button data-action="help" data-icon="circle-question-mark">Hướng dẫn</button>
+                <div id="profile"></div>
+            </footer>
+        </aside>
+        <main>
+            <header>
+                <span class="crumb" data-icon="layers">Không gian làm việc</span><span data-icon="chevron-right"></span
+                ><b id="section"></b>
+                <div class="grow"></div>
+                <span id="mode"></span><button class="primary" id="auth"></button>
+            </header>
+            <div class="wrap">
+                <div class="title">
+                    <h1></h1>
+                    <div id="tools"></div>
+                </div>
+                <div id="warning" hidden></div>
+                <section id="compose">
+                    <div class="stack">
+                        <article>
+                            <h2>
+                                <span data-icon="pencil-line"></span>Nội dung bản tin<button
+                                    class="link push"
+                                    data-action="templates"
+                                    data-icon="file-text"
+                                >
+                                    Dùng mẫu
+                                </button>
+                            </h2>
+                            <div class="field">
+                                <textarea
+                                    maxlength="4000"
+                                    aria-label="Nội dung bản tin"
+                                    placeholder="Nhập nội dung bạn muốn gửi…"
+                                ></textarea>
+                                <div class="bar">
+                                    <button data-action="add" title="Đính kèm ảnh" data-icon="image"></button
+                                    ><button data-action="emoji" title="Biểu tượng cảm xúc" data-icon="smile"></button
+                                    ><span class="push" id="length"></span>
+                                </div>
+                            </div>
+                            <div id="attachment"></div>
+                            <input id="file" multiple type="file" accept="image/png,image/jpeg,image/webp" hidden />
+                        </article>
+                        <article>
+                            <h2>
+                                <span data-icon="users"></span>Nhóm nhận <em id="total"></em
+                                ><button class="link push" data-action="clear">Bỏ chọn</button>
+                            </h2>
+                            <div id="chosen"></div>
+                            <label class="search" data-icon="search"
+                                ><input id="find" placeholder="Tìm theo tên hoặc ID nhóm…"
+                            /></label>
+                            <div id="choices"></div>
+                        </article>
+                    </div>
+                    <div class="stack preview">
+                        <article>
+                            <h2><span data-icon="eye"></span>Xem trước</h2>
+                            <div class="chat">
+                                <div class="bubble">
+                                    <div id="photos"></div>
+                                    <div id="caption"></div>
+                                    <div class="time"></div>
+                                </div>
+                            </div>
+                            <div class="summary"><span data-icon="users">Nhóm nhận</span><b id="quantity"></b></div>
+                            <div class="timing">
+                                <label><input type="checkbox" id="later" /> Hẹn giờ gửi</label
+                                ><small>Giờ Việt Nam · UTC+7</small>
+                            </div>
+                            <div id="datePanel" hidden>
+                                <label class="period"
+                                    >Tần suất
+                                    <select id="frequency">
+                                        <option value="once">Một lần</option>
+                                        <option value="daily">Hằng ngày</option>
+                                        <option value="weekly">Hằng tuần</option>
+                                    </select>
+                                </label>
+                                <input aria-label="Ngày và giờ gửi tại Việt Nam" type="datetime-local" id="when" />
+                                <div id="recurring" hidden>
+                                    <div id="weekly" hidden>
+                                        Ngày gửi trong tuần
+                                        <div id="weekdays"></div>
+                                    </div>
+                                    <div class="bounds">
+                                        <label>Bắt đầu<input type="date" id="fromDate" /></label>
+                                        <label>Kết thúc (tùy chọn)<input type="date" id="toDate" /></label>
+                                    </div>
+                                    <div class="period">
+                                        Giờ gửi<button class="link" data-action="addTime" data-icon="plus">
+                                            Thêm giờ
+                                        </button>
+                                    </div>
+                                    <div id="slots"></div>
+                                    <div id="upcoming" aria-live="polite"></div>
+                                </div>
+                                <small id="vnNow"></small>
+                            </div>
+                            <button class="primary wide" data-action="review" data-icon="send" id="review"></button>
+                        </article>
+                    </div>
+                </section>
+                <section id="other" hidden></section>
+            </div>
+        </main>
+        <dialog><div id="modal"></div></dialog>
+        <div role="status" id="toast" hidden></div>
+        <script type="module" src="/app.js"></script>
+    </body>
+</html>

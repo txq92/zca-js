@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 540" width="1000" height="540">
+<defs>
+<linearGradient id="sky" x2="0" y2="1"><stop stop-color="#5391ee"/><stop offset=".48" stop-color="#ffb69d"/><stop offset=".67" stop-color="#ffda92"/><stop offset="1" stop-color="#8cd5ef"/></linearGradient>
+<linearGradient id="lake" x2="0" y2="1"><stop stop-color="#ffdbad"/><stop offset="1" stop-color="#539bd9"/></linearGradient>
+<g id="pine" fill="currentColor"><path d="M0 0l-10 29 5-2-12 23 9-3-16 28 12-5-20 30 30-4v18h5V96l27 4-18-29 12 4-17-28 10 3-12-23 5 2Z"/></g>
+<g id="row"><use href="#pine" transform="translate(0 26) scale(.8)"/><use href="#pine" x="37"/><use href="#pine" transform="translate(70 36) scale(.67)"/><use href="#pine" transform="translate(98 18) scale(.88)"/><use href="#pine" transform="translate(126 -14) scale(1.15)"/></g>
+<g id="balloon"><path fill="#ff643b" d="M-10 63C-21 39-54 18-50-14c6-61 97-61 101 0 3 31-30 54-41 77Z"/><path fill="#fff1c5" d="M-6 63C-18 31-61-45 0-59 58-45 21 25 6 63Z"/><path fill="#ff8133" d="M-2 63C-7 25-26-55 0-59 24-50 8 30 2 63Z"/><path fill="#743d51" d="M-9 65H9L6 78H-6Z"/></g>
+</defs>
+<path fill="url(#sky)" d="M0 0H1000V540H0Z"/>
+<circle fill="#ffe199" opacity=".32" cx="560" cy="251" r="100"/><circle fill="#fff6cc" cx="560" cy="251" r="72"/>
+<g fill="#fff0e1" opacity=".78"><path d="M0 117q43-40 92-15 58-66 122 9 55-6 85 22H0ZM705 167q42-18 71-14 52-47 94-10 64-62 130-28v55Z"/><path d="M171 191q42-19 85-13 23-38 74-5 39-8 88 18Z"/></g>
+<path fill="#bb89ae" d="M0 310 136 193 223 235 331 215 468 291 554 313 676 262 741 216 829 251 1000 185V401H0Z"/>
+<path fill="#826fba" d="M0 196 106 261 198 249 312 304 390 280 523 326 612 319 783 237 830 260 1000 200V385H0Z"/>
+<path fill="#5362ac" d="m0 259 112 15 117 45 88-9 210 43 115-16 122-48 102-5 134-65v170H0Z"/>
+<path fill="url(#lake)" d="M0 357H1000V540H0Z"/>
+<path fill="#fff3c7" d="M425 365h236l-165 9 130 6-155 7 100 7-32 6 120 3-190 7 81-13-124-14 87-9Z"/>
+<path fill="#284d93" d="M0 280 156 312 255 357 466 377 332 391H0ZM1000 255 775 328 638 357 800 364 730 377H1000Z"/>
+<g color="#1b407e"><use href="#row" transform="translate(13 242) scale(.84)"/><use href="#row" transform="translate(116 297) scale(.58)"/><use href="#row" transform="translate(190 325) scale(.4)"/><use href="#row" transform="translate(833 257) scale(.85)"/></g>
+<path fill="#173468" d="M0 314Q179 387 261 412T604 540H0ZM1000 317 824 398 655 450 812 472 521 540H1000Z"/>
+<g color="#102750"><use href="#row" transform="translate(0 238) scale(2.4) rotate(11)"/><use href="#row" transform="translate(175 386) scale(1.6)"/><use href="#row" transform="translate(330 457) scale(1.1)"/><use href="#row" transform="translate(774 278) scale(2)"/><use href="#row" transform="translate(681 423) scale(1.4)"/><use href="#pine" transform="translate(956 110) scale(4)"/></g>
+<use href="#balloon" transform="translate(334 119) scale(1.22)"/><use href="#balloon" transform="translate(704 158) scale(.56)"/><use href="#balloon" transform="translate(198 202) scale(.32)"/>
+<path d="M467 92q10 0 15 8 4-8 16-10m16 31q9 0 12 6 6-7 12-7m49-50q7 0 10 5 4-5 9-6" fill="none" stroke="#364771" stroke-width="3" stroke-linecap="round"/>
+</svg>
