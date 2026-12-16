@@ -1,11 +1,15 @@
-import { createQueue, send } from "./schedule.mjs";
+import { createQueue, send, validate } from "./schedule.mjs";
 import { createServer } from "node:http";
+import { templateStore } from "./templates.mjs";
 import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { Zalo, ThreadType, LoginQRCallbackEventType as Event } from "zca-js";
 
-const host = "127.0.0.1:" + (process.env.PORT || 3210);
-const origin = "http://" + host;
+const port = Number(process.env.PORT || 3210);
+const bindAddress = process.env.DESK_BIND || "127.0.0.1";
+const publicUrl = new URL(process.env.DESK_ORIGIN || `http://127.0.0.1:${port}`);
+const { host, origin } = publicUrl;
+const dataDir = process.env.DESK_DATA_DIR || `.dev/desk-${port}`;
 function fresh() {
     return { key: randomUUID(), stage: "idle", groups: [], messages: [], revision: 0, live: false, count: 0 };
 }
@@ -90,6 +94,7 @@ async function login(s) {
         });
         if (s !== session) return;
         s.api = api;
+        s.templates = templateStore(dataDir, "zalo:" + api.getOwnId());
         s.abort = null;
         s.name = "Zalo " + api.getOwnId();
         api.fetchAccountInfo()
@@ -142,13 +147,39 @@ async function action(name, b) {
             live,
             busy,
             jobs: queue.list(owner(s)),
+            templates: stage === "ready" ? s.templates.list() : [],
             ...(changed ? { groups: s.groups, messages: s.messages } : {}),
         };
     }
     if (b.key !== s.key || s.busy) throw Error();
+    if (name === "draft") return queue.draft(owner(s), b.id);
+    if (name === "stagePhotos") {
+        if (!Array.isArray(b.photos) || b.photos.length !== 10) throw Error();
+        const uploadId = randomUUID();
+        s.upload = { uploadId, photos: b.photos };
+        setTimeout(() => {
+            if (s.upload?.uploadId === uploadId) delete s.upload;
+        }, 300000).unref();
+        return { uploadId };
+    }
+    if (b.uploadId && (name === "send" || name === "schedule" || name === "saveTemplate")) {
+        if (s.upload?.uploadId !== b.uploadId || !Array.isArray(b.images)) throw Error();
+        b.images = s.upload.photos.concat(b.images);
+        delete s.upload;
+    }
+    if (name === "deleteSent") {
+        queue.deleteSent(owner(s), b.id);
+        return {};
+    }
     if (name === "cancel") {
         queue.cancel(owner(s), b.id);
         return {};
+    }
+    if (name === "send" && s.stage === "idle" && b.demo === true) {
+        validate(b, b.targets);
+        const results = b.ids.map((id) => ({ id, ok: true }));
+        queue.archive("demo", b, b.targets, results);
+        return { results };
     }
     if (name === "schedule") {
         if (s.stage === "ready" && b.demo === false) return queue.add(owner(s), b, s.groups);
@@ -165,6 +196,37 @@ async function action(name, b) {
         return {};
     }
     if (s.stage !== "ready") throw Error();
+    if (name === "getTemplate") return s.templates.read(b);
+    if (name === "saveTemplate") return s.templates.save(b);
+    if (name === "deleteTemplate") {
+        s.templates.remove(b);
+        return {};
+    }
+    if (name === "friends") {
+        const friends = await s.api.getAllFriends();
+        s.friends = new Map();
+        for (const friend of friends) {
+            const id = String(friend.userId);
+            if (/^\d+$/.test(id) && id !== String(s.api.getOwnId())) {
+                s.friends.set(id, friend.displayName || friend.zaloName || id);
+            }
+        }
+        return { friends: Array.from(s.friends, ([id, name]) => ({ id, name })) };
+    }
+    if (name === "direct") {
+        const { id, text } = b;
+        const known = s.friends?.has(id) || s.messages.some((m) => !m.group && m.thread === id);
+        if (!known || !s.live || typeof text !== "string" || !text.trim() || text.length > 4000) throw Error();
+        const { message } = await s.api.sendMessage(text, id, ThreadType.User);
+        if (!message?.msgId) throw Error();
+        record(s, {
+            threadId: id,
+            type: ThreadType.User,
+            isSelf: true,
+            data: { msgId: message.msgId, content: text, ts: Date.now(), dName: s.friends?.get(id) },
+        });
+        return {};
+    }
     if (name === "refresh") {
         await refresh(s);
         return {};
@@ -179,7 +241,17 @@ async function action(name, b) {
         page.groupMsgs.forEach((m) => record(s, m));
         return {};
     }
-    if (name === "send") return send(s, { ...b, images: b.images ?? (b.image ? [b.image] : []) });
+    if (name === "send" && !b.demo) {
+        const draft = { ...b, images: b.images ?? (b.image ? [b.image] : []) };
+        const groups = s.groups;
+        const response = await send(s, draft);
+        try {
+            queue.archive(owner(s), draft, groups, response.results);
+        } catch {
+            s.warning = "Đã xử lý gửi nhưng không thể lưu lịch sử. Kiểm tra ổ đĩa.";
+        }
+        return response;
+    }
     throw Error();
 }
 
@@ -221,8 +293,8 @@ createServer(async (req, res) => {
     } catch {
         res.writeHead(400).end();
     }
-}).listen(Number(host.split(":")[1]), "127.0.0.1", () => {
-    queue = createQueue(".dev/desk-" + host.split(":")[1]);
+}).listen(port, bindAddress, () => {
+    queue = createQueue(dataDir);
     setInterval(
         () =>
             queue.tick(owner(session), session).catch(() => {

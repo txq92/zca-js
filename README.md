@@ -192,6 +192,30 @@ See [examples](examples) folder for more details.
 
 ---
 
+## Chạy Zalo Desk bằng Docker Compose
+
+Trên Windows, mở Docker Desktop ở chế độ Linux containers rồi chạy lệnh sau từ thư mục repo.
+
+```powershell
+docker compose up -d --build
+docker compose logs -f desk
+```
+
+Mở [Zalo Desk](http://127.0.0.1:3210) và quét QR để đăng nhập. Nếu cổng 3210 đang được dùng, đặt cổng khác trước khi chạy Compose.
+
+```powershell
+$env:ZALO_DESK_PORT = "3211"
+docker compose up -d --build
+```
+
+Trong trường hợp đó, mở [Zalo Desk trên cổng 3211](http://127.0.0.1:3211). Compose chỉ mở cổng trên máy chạy Docker.
+
+Volume `desk-data` giữ lịch, mẫu bản tin và ảnh đính kèm qua các lần tạo lại container. Khi chuyển từ bản chạy bằng Node.js, volume mới bắt đầu trống. Sau khi đăng nhập Zalo, các trình duyệt truy cập cùng máy chủ sẽ thấy mẫu của tài khoản đang kết nối. Để chuyển mẫu cũ, mở **Mẫu bản tin** trên trình duyệt đã lưu mẫu, kiểm tra tài khoản và chọn **Đồng bộ** cho từng mẫu. Bản gốc vẫn ở trình duyệt đó.
+
+Sau mỗi lần khởi động lại container, quét QR lại bằng tài khoản đã tạo lịch. Lịch gửi dùng giờ Việt Nam và bỏ qua các khung giờ đã lỡ. Có thể đóng tab trình duyệt khi container và phiên Zalo vẫn hoạt động.
+
+Dùng `docker compose down` để dừng ứng dụng và giữ dữ liệu. Tùy chọn `-v` sẽ xóa cả volume chứa lịch.
+
 ## Contributing
 
 We welcome contributions from the community! Please see our [Contributing Guidelines](CONTRIBUTING.md) for details on how to:

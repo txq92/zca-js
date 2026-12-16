@@ -1,0 +1,16 @@
+services:
+  desk:
+    build: .
+    init: true
+    restart: unless-stopped
+    environment:
+      DESK_BIND: "0.0.0.0"
+      DESK_ORIGIN: "http://127.0.0.1:${ZALO_DESK_PORT:-3210}"
+      DESK_DATA_DIR: "/app/data"
+    ports:
+      - "127.0.0.1:${ZALO_DESK_PORT:-3210}:3210"
+    volumes:
+      - desk-data:/app/data
+
+volumes:
+  desk-data:

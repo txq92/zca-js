@@ -927,6 +927,53 @@ p {
 #vnNow {
     margin: 6px 0 14px;
 }
+.jobGroup {
+    --accent: var(--blue);
+    --tint: var(--pale);
+    margin-top: 14px;
+}
+.jobGroup[data-group="done"] {
+    --accent: #07745a;
+    --tint: #e6f7ef;
+}
+.jobGroup[data-group="cancelled"] {
+    --accent: #59677d;
+    --tint: #f0f2f6;
+}
+.jobGroup[data-group="review"] {
+    --accent: #984611;
+    --tint: #fff1de;
+}
+.jobGroup summary {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    cursor: pointer;
+    list-style: none;
+    background: var(--tint);
+    color: var(--accent);
+    font-weight: 650;
+    padding: 12px;
+    border-radius: 10px;
+}
+.jobGroup summary::-webkit-details-marker {
+    display: none;
+}
+.jobGroup[open] summary svg {
+    transform: rotate(90deg);
+}
+.jobGroup summary em {
+    margin-left: auto;
+    background: white;
+    color: inherit;
+}
+.jobGroup .job em {
+    background: var(--tint);
+    color: var(--accent);
+}
+.jobGroup .job:first-of-type {
+    border-top: 0;
+}
 .job {
     border-top: 1px solid var(--line);
     padding: 18px 0;
@@ -1051,4 +1098,63 @@ p {
 }
 .job small {
     overflow-wrap: anywhere;
+}
+#interval {
+    background: #f4f7fd;
+    border: 1px solid var(--line);
+    padding: 10px;
+    border-radius: 10px;
+    margin-bottom: 12px;
+}
+#interval summary {
+    color: var(--blue);
+    cursor: pointer;
+}
+#interval .link {
+    font-size: 12px;
+}
+#interval .period {
+    margin: 8px 0 0;
+    flex-wrap: wrap;
+}
+.job .jobActions {
+    justify-content: flex-start;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+#editNotice {
+    margin: 0;
+}
+#friends {
+    max-height: 55vh;
+    overflow: auto;
+    margin-top: 10px;
+}
+#conversation h2 {
+    flex-wrap: wrap;
+    overflow-wrap: anywhere;
+}
+#conversation h2 small {
+    font-weight: 400;
+}
+.reply {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 12px 0 5px;
+}
+#reply {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    min-height: 54px;
+    height: 64px;
+    padding: 10px;
+    flex: 1;
+}
+#reply:focus {
+    border-color: var(--blue);
+}
+#replySend {
+    white-space: nowrap;
+    padding: 11px;
 }

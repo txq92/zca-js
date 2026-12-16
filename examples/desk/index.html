@@ -38,6 +38,7 @@
                 <div id="warning" hidden></div>
                 <section id="compose">
                     <div class="stack">
+                        <div id="editNotice" class="rule" hidden></div>
                         <article>
                             <h2>
                                 <span data-icon="pencil-line"></span>Nội dung bản tin<button
@@ -109,6 +110,25 @@
                                         <label>Bắt đầu<input type="date" id="fromDate" /></label>
                                         <label>Kết thúc (tùy chọn)<input type="date" id="toDate" /></label>
                                     </div>
+                                    <details id="interval">
+                                        <summary>Tạo giờ gửi theo khoảng</summary>
+                                        <div class="bounds">
+                                            <label>Từ<input id="rangeStart" type="time" value="10:00" /></label>
+                                            <label>Đến<input id="rangeEnd" type="time" value="20:00" /></label>
+                                        </div>
+                                        <label
+                                            >Cách nhau (phút)<input
+                                                id="stepMinutes"
+                                                type="number"
+                                                min="1"
+                                                max="1440"
+                                                value="30"
+                                        /></label>
+                                        <div class="period">
+                                            <button class="link" data-action="replaceTimes">Thay danh sách giờ</button>
+                                            <button class="link" data-action="appendTimes">Thêm vào lịch</button>
+                                        </div>
+                                    </details>
                                     <div class="period">
                                         Giờ gửi<button class="link" data-action="addTime" data-icon="plus">
                                             Thêm giờ

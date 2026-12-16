@@ -1,6 +1,6 @@
 /* global document, indexedDB, Image, FileReader */
 import icons from "./icons.js";
-import { normalizeRule, nextAt } from "./recurrence.js";
+import { normalizeRule, nextAt, intervalTimes } from "./recurrence.js";
 const $ = (s) => document.querySelector(s);
 const icon = (n) => '<svg aria-hidden="true" viewBox="0 0 24 24">' + icons[n] + "</svg>";
 document.querySelectorAll("[data-icon]").forEach((e) => e.insertAdjacentHTML("afterbegin", icon(e.dataset.icon)));
@@ -38,21 +38,6 @@ const demoMessages = sample.map((g, i) => ({
         "Hẹn mọi người ở buổi họp chiều nay.",
     ][i % 3],
 }));
-const presets = [
-    {
-        title: "Team building Đà Lạt",
-        text: "🎈 TEAM BUILDING ĐÀ LẠT\n\nChào cả nhà! Chuyến đi Đà Lạt sắp tới rồi. Mọi người nhớ có mặt đúng giờ nhé!\n\n⏰ 06:00 sáng thứ Bảy\n📍 Tập trung tại văn phòng",
-        image: { src: "/dalat.svg", width: 1000, height: 540 },
-    },
-    {
-        title: "Nhắc lịch họp",
-        text: "📅 Nhắc lịch họp\n\nMời cả nhóm tham gia buổi họp lúc 9 giờ sáng mai tại phòng họp chính. Hẹn gặp mọi người!",
-    },
-    {
-        title: "Lời cảm ơn",
-        text: "Cảm ơn mọi người đã tham gia và đóng góp ý kiến! Hẹn gặp lại cả nhà trong sự kiện tiếp theo. 💙",
-    },
-];
 const pages = {
     compose: "Soạn bản tin",
     inbox: "Tin nhắn",
@@ -74,6 +59,7 @@ let state = {},
     busy = false,
     timer,
     editing = "",
+    editingVersion,
     offline = false;
 function toast(text) {
     clearTimeout(timer);
@@ -217,11 +203,11 @@ function attach(items) {
                     "</div></div>",
             )
             .join("") +
-        (items.length < 10 ? btn("add", "Thêm ảnh", "plus", "more") : "") +
+        (items.length < 20 ? btn("add", "Thêm ảnh", "plus", "more") : "") +
         "<small>" +
         items.length +
-        "/10 ảnh · JPG, PNG, WebP · Tối đa 5 MB/ảnh" +
-        (items.length > 1 ? "<br>Kéo để đổi thứ tự. Zalo gửi chữ trước, album sau." : "") +
+        "/20 ảnh · JPG, PNG, WebP · Tối đa 5 MB/ảnh" +
+        (items.length > 1 ? "<br>Kéo để đổi thứ tự. Zalo có thể chia ảnh thành nhiều album." : "") +
         "</small>";
     preview();
 }
@@ -233,6 +219,7 @@ function move(from, to) {
 }
 function use(t) {
     editing = t.id || "";
+    editingVersion = t.version;
     input.value = t.text;
     attach(album(t));
 }
@@ -240,7 +227,7 @@ input.oninput = preview;
 $("#find").oninput = picks;
 async function loadFiles(files) {
     if (!files.length || loading) return;
-    if (files.length + images.length > 10) return toast("Mỗi bản tin tối đa 10 ảnh.");
+    if (files.length + images.length > 20) return toast("Mỗi bản tin tối đa 20 ảnh.");
     const previous = images;
     loading = true;
     enable();
@@ -350,7 +337,12 @@ function showNext() {
         box.classList.add("invalid");
     }
 }
+let update = null;
 function resetPlan() {
+    update = null;
+    $("#editNotice").hidden = true;
+    later.disabled = false;
+    $("#interval").open = false;
     later.checked = false;
     frequency.value = "once";
     when.value = $("#fromDate").value = $("#toDate").value = "";
@@ -382,6 +374,42 @@ later.onchange = () => {
     enable();
 };
 setInterval(clock, 15000);
+const collapsedJobs = new Set(["cancelled"]);
+function scheduleSections(jobs, renderJob) {
+    const sections = {
+        waiting: { label: "Chờ gửi", jobs: [] },
+        review: { label: "Cần kiểm tra", jobs: [] },
+        done: { label: real ? "Đã gửi" : "Đã mô phỏng", jobs: [] },
+        cancelled: { label: "Đã hủy", jobs: [] },
+    };
+    const mapping = { waiting: "waiting", sending: "waiting", done: "done", demo: "done", cancelled: "cancelled" };
+    for (const job of jobs) {
+        sections[mapping[job.status] || "review"].jobs.push(job);
+    }
+    return Object.entries(sections)
+        .map(([key, section]) => {
+            const list = section.jobs;
+            if (key === "review" && !list.length) return "";
+            list.sort((a, b) => (key === "waiting" ? a.at - b.at : b.at - a.at));
+            const content = list.map(renderJob).join("") || "<p>Chưa có bản tin trong mục này.</p>";
+            return (
+                '<details class="jobGroup" data-group="' +
+                key +
+                '" ' +
+                (collapsedJobs.has(key) ? "" : "open") +
+                ">" +
+                "<summary>" +
+                icon("chevron-right") +
+                section.label +
+                "<em>" +
+                list.length +
+                "</em></summary>" +
+                content +
+                "</details>"
+            );
+        })
+        .join("");
+}
 function schedulePage() {
     const labels = {
         waiting: "Chờ gửi",
@@ -402,73 +430,202 @@ function schedulePage() {
             ? "Giữ máy thức, máy chủ đang chạy và Zalo đã kết nối. Có thể đóng tab."
             : "Lịch thử chỉ mô phỏng, không gửi qua Zalo.") +
         "</p>" +
-        ((state.jobs || [])
+        scheduleSections(
+            state.jobs || [],
+            (j) =>
+                '<div class="job"><div><b>' +
+                (j.rule && j.status === "waiting" ? "Lần tới · " : "") +
+                vn(j.at) +
+                "</b><em>" +
+                labels[j.status] +
+                "</em></div>" +
+                (j.rule ? '<div class="rule">' + ruleDescription(j.rule) + "</div>" : "") +
+                (j.last && j.status === "waiting"
+                    ? "<small>Lần trước · " + vn(j.last.at) + " · " + labels[j.last.status] + "</small>"
+                    : "") +
+                "<p>" +
+                esc(j.excerpt) +
+                (j.photos ? " · " + j.photos + " ảnh" : "") +
+                "</p>" +
+                j.targets
+                    .map(
+                        (g) =>
+                            "<small>" +
+                            esc(g.name) +
+                            " · " +
+                            esc(g.id) +
+                            (j.results?.length
+                                ? j.results.some((r) => r.id === g.id && r.ok)
+                                    ? " · Đã gửi"
+                                    : " · Chưa xác nhận"
+                                : "") +
+                            "</small>",
+                    )
+                    .join("") +
+                '<div class="jobActions">' +
+                (j.status === "sending"
+                    ? ""
+                    : btn(
+                          "editJob",
+                          j.status === "waiting" ? "Chỉnh sửa" : "Sửa và gửi lại",
+                          "pencil-line",
+                          "link",
+                          j.id,
+                      )) +
+                (j.status === "waiting" ? btn("cancelJob", "Hủy lịch", "x", "outline", j.id) : "") +
+                (["done", "demo", "cancelled"].includes(j.status)
+                    ? btn("deleteSent", "Xóa", "trash-2", "outline remove", j.id)
+                    : "") +
+                "</div>" +
+                "</div>",
+        ) +
+        "</article>";
+    for (const details of document.querySelectorAll(".jobGroup")) {
+        details.ontoggle = () => {
+            if (!details.isConnected) return;
+            if (details.open) collapsedJobs.delete(details.dataset.group);
+            else collapsedJobs.add(details.dataset.group);
+        };
+    }
+}
+const availableTemplates = () => (real ? state.templates || [] : stored);
+function library() {
+    const items = availableTemplates();
+    const local = real ? stored.filter((t) => !items.some((item) => item.localId === t.id)) : [];
+    const imports = local.length
+        ? "<h3>Mẫu cũ trên trình duyệt này</h3><p>Chọn mẫu để sao chép cả nội dung và ảnh lên tài khoản " +
+          esc(state.account) +
+          ".</p>" +
+          local
+              .map(
+                  (t) =>
+                      '<div class="entry"><div class="grow"><b>' +
+                      esc(t.title) +
+                      "</b><small>" +
+                      album(t).length +
+                      " ảnh</small></div>" +
+                      btn("importTemplate", "Đồng bộ", "cloud-upload", "link", t.id) +
+                      "</div>",
+              )
+              .join("")
+        : "";
+    if (!items.length) return imports || "<p>Chưa có mẫu nào. Chọn Lưu mẫu khi soạn bản tin để thêm mẫu.</p>";
+    return (
+        items
             .map(
-                (j) =>
-                    '<div class="job"><div><b>' +
-                    (j.rule && j.status === "waiting" ? "Lần tới · " : "") +
-                    vn(j.at) +
-                    "</b><em>" +
-                    labels[j.status] +
-                    "</em></div>" +
-                    (j.rule ? '<div class="rule">' + ruleDescription(j.rule) + "</div>" : "") +
-                    (j.last && j.status === "waiting"
-                        ? "<small>Lần trước · " + vn(j.last.at) + " · " + labels[j.last.status] + "</small>"
-                        : "") +
-                    "<p>" +
-                    esc(j.excerpt) +
-                    (j.photos ? " · " + j.photos + " ảnh" : "") +
-                    "</p>" +
-                    j.targets
-                        .map(
-                            (g) =>
-                                "<small>" +
-                                esc(g.name) +
-                                " · " +
-                                esc(g.id) +
-                                (j.results?.length
-                                    ? j.results.some((r) => r.id === g.id && r.ok)
-                                        ? " · Đã gửi"
-                                        : " · Chưa xác nhận"
-                                    : "") +
-                                "</small>",
-                        )
-                        .join("") +
-                    (j.status === "waiting" ? btn("cancelJob", "Hủy lịch", "x", "outline", j.id) : "") +
+                (t) =>
+                    '<div class="entry">' +
+                    (album(t).length ? '<img alt="" src="' + esc(album(t)[0].src) + '">' : icon("file-text")) +
+                    '<div class="grow"><b>' +
+                    esc(t.title) +
+                    "</b><small>" +
+                    (t.photos ? t.photos + " ảnh · " : "") +
+                    esc(t.text || "Hình ảnh") +
+                    "</small></div>" +
+                    btn("use", "Dùng", "", "link", t.id) +
+                    (t.id ? btn("delete", "", "trash-2", "remove", t.id) : "") +
                     "</div>",
             )
-            .join("") || "<p>Chưa có lịch. Chọn Hẹn giờ gửi khi soạn bản tin.</p>") +
-        "</article>";
-}
-function library() {
-    return [...stored, ...presets]
-        .map(
-            (t, i) =>
-                '<div class="entry">' +
-                (album(t).length ? '<img alt="" src="' + esc(album(t)[0].src) + '">' : icon("file-text")) +
-                '<div class="grow"><b>' +
-                esc(t.title) +
-                "</b><small>" +
-                esc(t.text || "Hình ảnh") +
-                "</small></div>" +
-                btn("use", "Dùng", "", "link", i) +
-                (t.id ? btn("delete", "", "trash-2", "remove", t.id) : "") +
-                "</div>",
-        )
-        .join("");
+            .join("") + imports
+    );
 }
 const thread = (m) => (m.group ? "g" : "u") + m.thread;
+const contacts = new Map(),
+    replies = new Map(),
+    sending = new Set();
+async function chooseFriend() {
+    const key = state.key;
+    open("Nhắn tin cá nhân", "<p>Đang tải bạn bè…</p>", "friends");
+    let friends;
+    try {
+        friends = real
+            ? (await api("friends")).friends
+            : [
+                  { id: "sample1", name: "Minh Anh" },
+                  { id: "sample2", name: "Quốc Bảo" },
+              ];
+    } catch {
+        if (modal === "friends") open("Bạn bè", "<p>Chưa tải được danh sách bạn bè. Hãy thử lại.</p>");
+        return;
+    }
+    if (key !== state.key || modal !== "friends") return;
+    open(
+        "Nhắn tin cá nhân",
+        '<label class="search">' +
+            icon("search") +
+            '<input id="friendQuery" placeholder="Tìm tên hoặc ID bạn bè"></label><div id="friends"></div>',
+        "friends",
+    );
+    const search = $("#friendQuery");
+    function filter() {
+        const list = friends.filter((f) => matches(f, search.value)).slice(0, 100);
+        $("#friends").innerHTML =
+            list
+                .map((f) =>
+                    btn(
+                        "contact",
+                        avatar(f) +
+                            '<div class="grow"><b>' +
+                            esc(f.name) +
+                            "</b><small>" +
+                            esc(f.id) +
+                            "</small></div>",
+                        "",
+                        "row",
+                        f.id,
+                    ),
+                )
+                .join("") || "<p>Không tìm thấy bạn bè.</p>";
+        for (const f of list) contacts.set("u" + f.id, f.name);
+    }
+    search.oninput = filter;
+    filter();
+    search.focus();
+}
+async function reply() {
+    const target = active,
+        key = state.key;
+    const text = replies.get(target)?.trim();
+    if (!target?.startsWith("u") || !text || sending.has(target)) return;
+    if (real && (!state.live || offline || state.busy)) return toast("Zalo đang bận hoặc mất kết nối. Hãy thử lại.");
+    sending.add(target);
+    const box = $("#reply");
+    box.disabled = true;
+    $("#replySend").disabled = true;
+    try {
+        const id = target.slice(1);
+        if (real) await api("direct", { id, text, key });
+        else messages.push({ thread: id, group: false, own: true, text, time: Date.now() });
+        if (state.key !== key) return;
+        replies.delete(target);
+        box.value = "";
+        if (real) await poll();
+        if (page === "inbox") directory();
+    } catch {
+        toast("Chưa xác nhận được tin nhắn. Kiểm tra cuộc trò chuyện trước khi gửi lại.");
+    } finally {
+        sending.delete(target);
+        if (page === "inbox" && target === active && $("#reply")) {
+            $("#reply").disabled = $("#replySend").disabled = false;
+            $("#reply").value = replies.get(target) || "";
+            $("#reply").focus();
+        }
+    }
+}
 function conversations() {
     const list = new Map();
     for (const m of messages) {
         const g = m.group && groups.find((x) => x.id === m.thread);
         const prev = list.get(thread(m));
+        list.delete(thread(m));
         list.set(thread(m), {
             id: thread(m),
-            name: g?.name || (!m.group && !m.own ? m.name : prev?.name || m.thread),
+            name: g?.name || contacts.get(thread(m)) || (!m.group && !m.own ? m.name : prev?.name || m.thread),
             last: m.text,
         });
     }
+    if (contacts.has(active) && !list.has(active))
+        list.set(active, { id: active, name: contacts.get(active), last: "Cá nhân" });
     return [...list.values()].reverse();
 }
 function directory() {
@@ -500,6 +657,7 @@ function directory() {
                             '<div class="grow"><b>' +
                             esc(g.name) +
                             "</b><small>" +
+                            (g.id.startsWith("u") ? "Cá nhân · " : "Nhóm · ") +
                             esc(g.last) +
                             "</small></div>",
                         "",
@@ -510,12 +668,37 @@ function directory() {
                 .join("") || "<p>Chưa có cuộc trò chuyện.</p>";
         const g = groups.find((x) => "g" + x.id === active);
         const title = g?.name || list.find((x) => x.id === active)?.name || "Tin nhắn";
-        $("#conversation").innerHTML =
-            "<h2>" +
-            esc(title) +
-            (g ? btn("composeTo", "Soạn tin", "send", "link push", g.id) : "") +
-            '</h2><div id="feed">' +
-            (messages
+        const direct = active?.startsWith("u");
+        const panel = $("#conversation");
+        if (!$("#feed") || panel.dataset.thread !== active) {
+            panel.dataset.thread = active || "";
+            panel.innerHTML =
+                "<h2>" +
+                esc(title) +
+                (direct ? "<small>Cá nhân · " + esc(active.slice(1)) + "</small>" : "") +
+                (g ? btn("composeTo", "Soạn tin", "send", "link push", g.id) : "") +
+                '</h2><div id="feed"></div>' +
+                (direct
+                    ? '<div class="reply"><textarea id="reply" maxlength="4000" placeholder="Nhập tin nhắn…"></textarea><button id="replySend" class="primary" data-action="reply">' +
+                      icon("send") +
+                      (real ? "Gửi" : "Gửi thử") +
+                      "</button></div><small>Enter để gửi · Shift + Enter để xuống dòng</small>"
+                    : "");
+            if (direct) {
+                const box = $("#reply");
+                box.value = replies.get(active) || "";
+                box.disabled = $("#replySend").disabled = sending.has(active);
+                box.oninput = () => replies.set(active, box.value);
+                box.onkeydown = (e) => {
+                    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+                        e.preventDefault();
+                        if (!e.repeat) void reply();
+                    }
+                };
+            }
+        }
+        $("#feed").innerHTML =
+            messages
                 .filter((m) => thread(m) === active)
                 .map(
                     (m) =>
@@ -529,8 +712,7 @@ function directory() {
                         esc(m.text) +
                         "</div>",
                 )
-                .join("") || "<p>Chưa có tin nhắn.</p>") +
-            "</div>";
+                .join("") || "<p>Chưa có tin nhắn.</p>";
         $("#feed").scrollTop = $("#feed").scrollHeight;
     }
 }
@@ -541,9 +723,11 @@ function navigate(p) {
     $("#tools").innerHTML =
         p === "compose"
             ? btn("new", "Tạo mới", "plus", "link") + btn("save", "Lưu mẫu", "bookmark", "outline")
-            : p === "groups" && real
-              ? btn("refresh", "Đồng bộ", "refresh-cw", "outline")
-              : btn("new", "Soạn mới", "plus", "primary");
+            : p === "inbox"
+              ? btn("friends", "Nhắn cá nhân", "message-circle", "primary")
+              : p === "groups" && real
+                ? btn("refresh", "Đồng bộ", "refresh-cw", "outline")
+                : btn("new", "Soạn mới", "plus", "primary");
     $("#compose").hidden = p !== "compose";
     $("#other").hidden = p === "compose";
     if (p === "compose") {
@@ -556,7 +740,10 @@ function navigate(p) {
         p === "library"
             ? "<article>" +
               library() +
-              "<p>Mẫu tự lưu nằm trong trình duyệt này và dùng chung cho các tài khoản trên máy.</p></article>"
+              (real
+                  ? "<p>Mẫu đã lưu trên máy chủ cho " + esc(state.account) + ".</p>"
+                  : "<p>Đăng nhập Zalo để đồng bộ mẫu giữa các trình duyệt.</p>") +
+              "</article>"
             : '<div class="' +
               (p === "inbox" ? "inbox" : "") +
               '"><article><label class="search">' +
@@ -568,6 +755,11 @@ function navigate(p) {
     directory();
 }
 async function api(name, body = {}) {
+    // Keep each base64 upload below the proxy's request size limit.
+    if (body.images?.length > 10) {
+        const { uploadId } = await api("stagePhotos", { key: body.key, photos: body.images.slice(0, 10) });
+        body = { ...body, uploadId, images: body.images.slice(10) };
+    }
     const r = await fetch("/api/" + name, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Desk": "1" },
@@ -631,19 +823,26 @@ async function poll() {
         const switchUser = real !== (next.stage === "ready") || (real && next.key !== state.key);
         if (next.stage === "qr" && next.qr === undefined) next.qr = state.qr;
         const jobsChanged = JSON.stringify(next.jobs) !== JSON.stringify(state.jobs);
+        const templatesChanged = JSON.stringify(next.templates) !== JSON.stringify(state.templates);
         state = next;
-        if (page === "schedule" && jobsChanged) schedulePage();
         offline = false;
         real = state.stage === "ready";
+        if (page === "schedule" && jobsChanged) schedulePage();
         if (next.groups) {
             groups = next.groups;
             messages = next.messages;
         }
         if (switchUser) {
+            if (real && editingVersion) use({ text: "" });
+            editing = "";
+            editingVersion = undefined;
+            contacts.clear();
+            replies.clear();
+            resetPlan();
             if (!real) {
                 groups = sample;
                 messages = demoMessages;
-                use(presets[0]);
+                use({ text: "" });
             }
             selected.clear();
             active = "";
@@ -653,6 +852,10 @@ async function poll() {
         } else if (next.groups) {
             picks();
             directory();
+        }
+        if (templatesChanged) {
+            if (page === "library") navigate(page);
+            if (modal === "templates") open("Mẫu bản tin", library(), "templates");
         }
         if (!real && changed && (modal === "qr" || ["qr", "confirm", "waiting"].includes(state.stage))) qr();
         status();
@@ -665,7 +868,7 @@ async function poll() {
     }
 }
 
-let pending;
+let pending, deleteVersion;
 async function act(a, id = "") {
     if (busy) return;
     switch (a) {
@@ -698,7 +901,7 @@ async function act(a, id = "") {
         case "help":
             open(
                 "Hướng dẫn sử dụng",
-                "<p>1. Đăng nhập Zalo và quét lại nếu mã QR thay đổi.</p><p>2. Soạn bản tin hoặc dùng mẫu, đính kèm tối đa 10 ảnh và chọn nhóm nhận.</p><p>3. Kiểm tra nội dung và tên nhóm trước khi xác nhận. Chế độ dùng thử chỉ mô phỏng việc gửi.</p><p>Chỉ gửi cho nhóm đồng ý nhận tin. Đăng xuất khi dùng xong. Mẫu đã lưu dùng chung trong trình duyệt này.</p>",
+                "<p>1. Đăng nhập Zalo và quét lại nếu mã QR thay đổi.</p><p>2. Soạn bản tin hoặc dùng mẫu, đính kèm tối đa 20 ảnh và chọn nhóm nhận.</p><p>3. Kiểm tra nội dung và tên nhóm trước khi xác nhận. Chế độ dùng thử chỉ mô phỏng việc gửi.</p><p>Chỉ gửi cho nhóm đồng ý nhận tin. Đăng xuất khi dùng xong. Mẫu được lưu theo tài khoản Zalo trên máy chủ.</p>",
             );
             break;
         case "toggle":
@@ -716,10 +919,83 @@ async function act(a, id = "") {
             showNext();
             break;
         }
+        case "replaceTimes":
+        case "appendTimes": {
+            let times;
+            try {
+                times = intervalTimes($("#rangeStart").value, $("#rangeEnd").value, Number($("#stepMinutes").value));
+            } catch (error) {
+                return toast(error.message);
+            }
+            if (a === "appendTimes") {
+                const existing = [...document.querySelectorAll("#slots input")].map((i) => i.value).filter(Boolean);
+                times = [...new Set([...existing, ...times])].sort();
+            }
+            $("#slots").replaceChildren();
+            times.forEach(addSlot);
+            showNext();
+            toast("Đã chọn " + times.length + " giờ gửi mỗi ngày áp dụng.");
+            break;
+        }
+        case "editJob": {
+            const key = state.key;
+            const draft = await api("draft", { id });
+            if (key !== state.key) return;
+            const { job } = draft;
+            resetPlan();
+            use(draft);
+            selected = new Set(draft.ids.filter((gid) => groups.some((g) => g.id === gid)));
+            $("#find").value = "";
+            if (job.status === "waiting") {
+                update = { id, at: job.at, version: job.version };
+                later.disabled = true;
+            }
+            const notice = $("#editNotice");
+            notice.hidden = false;
+            notice.textContent = update
+                ? "Đang sửa lịch. Lịch cũ vẫn chạy đến khi bạn xác nhận cập nhật."
+                : "Đang tạo bản tin mới từ lịch sử. Chọn giờ mới hoặc bỏ hẹn giờ để gửi ngay.";
+            if (draft.partial) notice.textContent += " Lịch cũ chỉ còn đoạn trích. Kiểm tra nội dung và thêm lại ảnh.";
+            if (selected.size !== draft.ids.length) notice.textContent += " Một số nhóm cũ chưa có trong danh sách.";
+            later.checked = true;
+            if (job.rule) {
+                frequency.value = job.rule.mode;
+                $("#fromDate").value = job.rule.start;
+                $("#toDate").value = job.rule.end;
+                job.rule.times.forEach(addSlot);
+                for (const d of job.rule.days)
+                    $('#weekdays [data-id="' + d + '"]').setAttribute("aria-pressed", "true");
+            } else if (update) when.value = asLocal(job.at);
+            later.onchange();
+            navigate("compose");
+            notice.scrollIntoView({ block: "start" });
+            break;
+        }
         case "addTime":
             addSlot();
             $("#slots .slot:last-child input").focus();
             showNext();
+            break;
+        case "deleteSent": {
+            const job = state.jobs.find((item) => item.id === id);
+            if (!job) return;
+            open(
+                job.status === "cancelled" ? "Xóa lịch đã hủy?" : "Xóa bản tin khỏi lịch sử?",
+                "<b>" + vn(job.at) + " · " + job.targets.length + " nhóm</b><p>" +
+                    esc(job.excerpt || "Bản tin hình ảnh") +
+                    (job.status === "cancelled"
+                        ? "</p><p>Lịch đã hủy này sẽ bị xóa vĩnh viễn khỏi lịch sử.</p>"
+                        : "</p><p>Thao tác này xóa vĩnh viễn bản ghi và ảnh đính kèm trong Lịch gửi. Tin nhắn trong nhóm Zalo vẫn còn.</p>") +
+                    btn("eraseSent", "Xác nhận xóa", "trash-2", "primary", id) +
+                    btn("close", "Giữ lại", "", "link"),
+            );
+            break;
+        }
+        case "eraseSent":
+            await api("deleteSent", { id });
+            close();
+            await poll();
+            toast("Đã xóa bản tin khỏi lịch sử.");
             break;
         case "cancelJob":
             open(
@@ -771,18 +1047,40 @@ async function act(a, id = "") {
         case "templates":
             open("Mẫu bản tin", library(), "templates");
             break;
-        case "use":
-            use([...stored, ...presets][Number(id)]);
+        case "importTemplate": {
+            const t = stored.find((t) => t.id === id);
+            if (!real || !t) return;
+            const key = state.key;
+            const photos = await Promise.all(album(t).map(payload));
+            await api("saveTemplate", { key, localId: id, title: t.title, text: t.text, images: photos });
+            await poll();
+            toast("Đã đồng bộ mẫu lên máy chủ.");
+            break;
+        }
+        case "use": {
+            const t = availableTemplates().find((t) => t.id === id);
+            const key = state.key;
+            const value = real ? await api("getTemplate", { id, version: t.version }) : t;
+            if (key !== state.key) return;
+            use(value);
             close();
             navigate("compose");
             break;
+        }
         case "save":
             if (!images.length && !input.value.trim()) return toast("Nhập nội dung hoặc thêm ảnh trước khi lưu.");
             open(
                 "Lưu mẫu bản tin",
                 '<label>Tên mẫu<input id="name" maxlength="80" value="' +
-                    esc(stored.find((t) => t.id === editing)?.title || input.value.split("\n")[0].slice(0, 60)) +
-                    '"></label><p>Mẫu và ảnh được lưu trong trình duyệt này, dùng chung cho các tài khoản.</p>' +
+                    esc(
+                        availableTemplates().find((t) => t.id === editing)?.title ||
+                            input.value.split("\n")[0].slice(0, 60),
+                    ) +
+                    '"></label><p>' +
+                    (real
+                        ? "Lưu mẫu và ảnh trên máy chủ cho " + esc(state.account) + "."
+                        : "Chế độ dùng thử chỉ lưu trên trình duyệt này.") +
+                    "</p>" +
                     btn("store", editing ? "Cập nhật mẫu" : "Lưu mẫu", "bookmark", "primary") +
                     (editing ? btn("copy", "Lưu bản sao", "", "link") : ""),
             );
@@ -792,31 +1090,66 @@ async function act(a, id = "") {
         case "copy": {
             const title = $("#name").value.trim();
             if (!title) return $("#name").focus();
-            const key = a === "store" && editing ? editing : crypto.randomUUID();
-            await templates("put", { id: key, title, text: input.value, images });
-            editing = key;
+            const existing = a === "store" && editing ? editing : undefined;
+            if (real) {
+                const key = state.key;
+                const saved = await api("saveTemplate", {
+                    key,
+                    id: existing,
+                    version: editingVersion,
+                    title,
+                    text: input.value,
+                    images: await Promise.all(images.map(payload)),
+                });
+                if (state.key !== key) return;
+                editing = saved.id;
+                editingVersion = saved.version;
+                await poll();
+            } else {
+                const localId = existing || crypto.randomUUID();
+                await templates("put", { id: localId, title, text: input.value, images });
+                editing = localId;
+            }
             close();
             toast("Đã lưu mẫu bản tin.");
             break;
         }
         case "delete":
+            deleteVersion = availableTemplates().find((t) => t.id === id)?.version;
             open(
                 "Xóa mẫu này?",
-                "<p>Ảnh và nội dung của mẫu sẽ được xóa khỏi trình duyệt.</p>" +
+                (real
+                    ? "<p>Mẫu và ảnh sẽ bị xóa trên máy chủ và mọi trình duyệt của tài khoản này.</p>"
+                    : "<p>Xóa mẫu và ảnh khỏi trình duyệt này?</p>") +
                     btn("erase", "Xóa mẫu", "trash-2", "primary", id),
             );
             break;
         case "erase":
-            await templates("delete", id);
+            if (real) {
+                await api("deleteTemplate", { id, version: deleteVersion });
+                await poll();
+            } else await templates("delete", id);
             if (editing === id) editing = "";
             close();
             navigate("library");
             break;
         case "composeTo":
+            resetPlan();
             selected = new Set([id]);
             $("#find").value = "";
             navigate("compose");
             break;
+        case "friends":
+            return chooseFriend();
+        case "contact":
+            if (!contacts.has("u" + id)) return;
+            close();
+            active = "u" + id;
+            navigate("inbox");
+            $("#reply").focus();
+            break;
+        case "reply":
+            return reply();
         case "thread":
         case "chat":
             active = a === "chat" ? "g" + id : id;
@@ -841,6 +1174,7 @@ async function act(a, id = "") {
             const { at, rule } = plan;
             if (later.checked && !(at > Date.now())) return toast("Chọn thời gian trong tương lai theo giờ Việt Nam.");
             pending = {
+                update,
                 key: state.key,
                 real,
                 list: chosen(),
@@ -850,7 +1184,13 @@ async function act(a, id = "") {
                 images: await Promise.all(images.map(payload)),
             };
             open(
-                at ? "Xác nhận lịch gửi" : real ? "Xác nhận gửi bản tin" : "Xem trước gửi thử",
+                update
+                    ? "Xác nhận cập nhật lịch"
+                    : at
+                      ? "Xác nhận lịch gửi"
+                      : real
+                        ? "Xác nhận gửi bản tin"
+                        : "Xem trước gửi thử",
                 "<p>" +
                     (real ? "Tài khoản gửi · " + esc(state.account) : "Dữ liệu mẫu · Không gửi tin nhắn thật.") +
                     "</p>" +
@@ -869,7 +1209,15 @@ async function act(a, id = "") {
                     pending.list.map((g) => '<div class="entry">' + avatar(g) + details(g) + "</div>").join("") +
                     btn(
                         "confirm",
-                        (at ? (real ? "Hẹn gửi đến " : "Hẹn gửi thử đến ") : real ? "Gửi đến " : "Mô phỏng gửi đến ") +
+                        (update
+                            ? "Cập nhật lịch cho "
+                            : at
+                              ? real
+                                  ? "Hẹn gửi đến "
+                                  : "Hẹn gửi thử đến "
+                              : real
+                                ? "Gửi đến "
+                                : "Mô phỏng gửi đến ") +
                             pending.list.length +
                             " nhóm",
                         "send",
@@ -890,18 +1238,25 @@ async function act(a, id = "") {
                 let results;
                 const draft = { ids: list.map((g) => g.id), text, images: photos, key };
                 if (at) {
-                    await api("schedule", { ...draft, at, rule: pending.rule, demo: !real, targets: list });
+                    await api("schedule", {
+                        ...draft,
+                        at,
+                        update: pending.update,
+                        rule: pending.rule,
+                        demo: !real,
+                        targets: list,
+                    });
                     selected.clear();
                     resetPlan();
                     close();
+                    collapsedJobs.delete("waiting");
                     navigate("schedule");
                     await poll();
                     toast("Đã lưu lịch · " + vn(at));
                     return;
                 }
-                if (real) ({ results } = await api("send", draft));
-                else {
-                    results = list.map((g) => ({ id: g.id, ok: true }));
+                ({ results } = await api("send", { ...draft, demo: !real, targets: list }));
+                if (!real) {
                     list.forEach((g) =>
                         messages.push({
                             thread: g.id,
@@ -937,7 +1292,7 @@ async function act(a, id = "") {
                 open(
                     at ? "Chưa xác nhận được lịch" : "Chưa xác nhận được kết quả",
                     at
-                        ? "<p>Kiểm tra mục Lịch gửi trước khi tạo lại.</p>"
+                        ? "<p>Kiểm tra mục Lịch gửi. Nếu lịch đã thay đổi hoặc vừa chạy, hãy mở lại bản mới nhất để chỉnh sửa.</p>"
                         : "<p>Kiểm tra tin nhắn từng nhóm trước khi gửi lại để tránh trùng.</p>",
                 );
             } finally {
@@ -958,12 +1313,27 @@ document.onclick = (e) => {
         return;
     }
     if (b.dataset.page) navigate(b.dataset.page);
-    if (b.dataset.action)
-        act(b.dataset.action, b.dataset.id).catch(() =>
-            toast("Thao tác chưa thành công. Kiểm tra kết nối hoặc dung lượng bộ nhớ."),
-        );
+    if (b.dataset.action) {
+        const templateAction = ["store", "copy", "erase", "importTemplate", "use"].includes(b.dataset.action);
+        if (templateAction) b.disabled = true;
+        act(b.dataset.action, b.dataset.id)
+            .catch(() => {
+                if (templateAction && real) {
+                    const message =
+                        "Chưa đồng bộ được. Kiểm tra kết nối và mở lại phiên bản mới nhất của mẫu. Bạn cũng có thể lưu bản sao.";
+                    if (dialog.open) {
+                        if (!$("#templateError"))
+                            $("#modal").insertAdjacentHTML("beforeend", '<p id="templateError" role="alert"></p>');
+                        $("#templateError").textContent = message;
+                    } else toast(message);
+                } else toast("Thao tác chưa thành công. Kiểm tra kết nối hoặc dung lượng bộ nhớ.");
+            })
+            .finally(() => {
+                if (templateAction) b.disabled = false;
+            });
+    }
 };
-use(presets[0]);
+use({ text: "" });
 navigate(page);
 status();
 templates()

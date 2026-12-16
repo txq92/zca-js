@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createQueue, send } from "./schedule.mjs";
@@ -34,6 +34,25 @@ function setup(t) {
     const { id } = queue.add("A", draft, groups);
     return { queue, dir, s, calls, id };
 }
+test("delete cancelled history only for the owner and retain pending jobs after restart", (t) => {
+    const { queue, dir, id } = setup(t);
+    const pending = queue.add("A", draft, groups);
+    queue.cancel("A", id);
+    assert.throws(() => queue.deleteSent("B", id));
+    queue.deleteSent("A", id);
+    assert.deepEqual(createQueue(dir).list("A").map(job => job.id), [pending.id]);
+});
+test("delete completed history owned by the account, including its album", async (t) => {
+    const { queue, dir, id, s } = setup(t);
+    assert.throws(() => queue.deleteSent("A", id));
+    await queue.tick("A", s, at);
+    assert.throws(() => queue.deleteSent("B", id));
+    assert.equal(queue.draft("A", id).images.length, 2);
+    queue.deleteSent("A", id);
+    assert.deepEqual(queue.list("A"), []);
+    assert.deepEqual(readdirSync(dir), []);
+    assert.deepEqual(createQueue(dir).list("A"), []);
+});
 test("restore future schedule, send album once per group in order", async (t) => {
     const { dir, s, calls } = setup(t);
     const q = createQueue(dir);
@@ -66,7 +85,24 @@ test("partial album is not success, no automatic retries", async (t) => {
     s.api.sendMessage = async () => ({ message: { msgId: 1 }, attachment: [{ msgId: 2 }] });
     await queue.tick("A", s, at);
     assert.equal(queue.list("A")[0].status, "uncertain");
-    await assert.rejects(send(s, { ...draft, images: Array(11).fill(draft.images[0]) }));
+    await assert.rejects(send(s, { ...draft, images: Array(21).fill(draft.images[0]) }));
+});
+test("send 20 photos respecting Zalo's album limit and send the text once", async (t) => {
+    const { s, calls } = setup(t);
+    s.api.getContext = () => ({ settings: { features: { sharefile: { max_file: 10 } } } });
+    s.api.sendMessage = async (body) => {
+        calls.push(body);
+        return { message: { msgId: 1 }, attachment: body.attachments.map(() => ({ msgId: 2 })) };
+    };
+    const result = await send(s, { ...draft, ids: [groups[0].id], images: Array(20).fill(draft.images[0]) });
+    assert.equal(result.results[0].ok, true);
+    assert.deepEqual(
+        calls.map((c) => [c.msg, c.attachments.length]),
+        [
+            ["Test", 10],
+            ["", 10],
+        ],
+    );
 });
 
 import { normalizeRule, nextAt } from "./recurrence.js";
@@ -123,4 +159,26 @@ test("daily schedule survives restart, skips downtime and stops after cancellati
     await q.tick("A", s, current().at);
     assert.equal(current().status, "cancelled");
     assert.equal(calls.length, 2);
+});
+import { intervalTimes } from "./recurrence.js";
+test("inclusive interval and invalid steps", () => {
+    const times = intervalTimes("10:00", "20:00", 30);
+    assert.equal(times.length, 21);
+    assert.equal(times[1], "10:30");
+    assert.equal(times.at(-1), "20:00");
+    assert.throws(() => intervalTimes("10:00", "20:00", 0));
+});
+test("replace schedule in place, reject stale edits and reopen complete content after delivery", async (t) => {
+    const { queue, id, s, dir } = setup(t);
+    const update = { id, at, version: queue.draft("A", id).job.version };
+    const body = { ...draft, update, text: "ABC".repeat(100), at: at + 60000 };
+    queue.add("A", body, groups);
+    assert.equal(queue.list("A").length, 1);
+    assert.throws(() => queue.add("A", body, groups));
+    assert.throws(() => queue.draft("B", id));
+    await queue.tick("A", s, body.at);
+    const saved = createQueue(dir).draft("A", id);
+    assert.equal(saved.job.status, "done");
+    assert.equal(saved.text, body.text);
+    assert.deepEqual(saved.images, body.images);
 });

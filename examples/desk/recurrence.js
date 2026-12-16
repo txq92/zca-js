@@ -1,6 +1,23 @@
 // All schedule inputs use the Vietnamese civil calendar, independent of host timezone.
 const dayMs = 86400000;
 const offset = 7 * 3600000;
+export function intervalTimes(from, to, minutes) {
+    const parse = (value) => {
+        if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) throw Error("Nhập giờ bắt đầu và kết thúc.");
+        const [h, m] = value.split(":").map(Number);
+        return h * 60 + m;
+    };
+    const first = parse(from),
+        last = parse(to);
+    if (last < first) throw Error("Giờ kết thúc phải từ giờ bắt đầu trở đi trong cùng ngày.");
+    if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440)
+        throw Error("Khoảng cách phải từ 1 đến 1440 phút.");
+    const slots = [];
+    for (let t = first; t <= last; t += minutes) {
+        slots.push(String(Math.floor(t / 60)).padStart(2, "0") + ":" + String(t % 60).padStart(2, "0"));
+    }
+    return slots;
+}
 function midnight(value) {
     if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) throw Error("Ngày không hợp lệ.");
     const ms = Date.parse(value + "T00:00:00Z");
