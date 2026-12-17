@@ -536,10 +536,10 @@ const contacts = new Map(),
     replies = new Map(),
     sending = new Set();
 let forwarding = null;
-async function chooseFriend(source = null) {
-    const request = { source };
+async function chooseFriend(source = null, automatic = false) {
+    const request = { source, automatic };
     forwarding = request;
-    const title = source ? "Chọn một bạn để chuyển tiếp" : "Nhắn tin cá nhân";
+    const title = automatic ? "Chọn người nhận tự động" : source ? "Chọn một bạn để chuyển tiếp" : "Nhắn tin cá nhân";
     const key = state.key;
     open(title, "<p>Đang tải bạn bè…</p>", "friends");
     let friends;
@@ -570,7 +570,7 @@ async function chooseFriend(source = null) {
             list
                 .map((f) =>
                     btn(
-                        source ? "forwardTo" : "contact",
+                        automatic ? "autoTo" : source ? "forwardTo" : "contact",
                         avatar(f) +
                             '<div class="grow"><b>' +
                             esc(f.name) +
@@ -769,6 +769,16 @@ function navigate(p) {
               '<input id="query" placeholder="Tìm kiếm…"></label><div id="directory"></div></article>' +
               (p === "inbox" ? '<article id="conversation"></article>' : "") +
               "</div>";
+    if (p === "inbox" && real) {
+        $("#other").insertAdjacentHTML(
+            "afterbegin",
+            '<article class="auto-forward"><div class="grow"><b>Chuyển tiếp tự động</b><small id="autoStatus"></small></div>' +
+                btn("autoChoose", "Chọn người nhận", "", "outline") +
+                btn("autoOff", "Tắt", "", "link") +
+                "</article>",
+        );
+        autoStatus();
+    }
     if ($("#query")) $("#query").oninput = directory;
     directory();
 }
@@ -786,7 +796,30 @@ async function api(name, body = {}) {
     if (!r.ok) throw Error();
     return r.json();
 }
+function autoStatus() {
+    const el = $("#autoStatus");
+    if (!el) return;
+    const config = state.autoForward || {};
+    el.textContent = config.id
+        ? (state.live ? "Đang bật" : "Mất kết nối") +
+          " → " +
+          config.name +
+          " (" +
+          config.id +
+          ") · Đã gửi " +
+          config.sent +
+          " · Lỗi " +
+          config.failed
+        : config.checking
+          ? "Đang kiểm tra người nhận đã lưu…"
+          : config.unavailable
+            ? "Không xác minh được người nhận đã lưu. Chọn lại hoặc tắt."
+            : "Đang tắt";
+    $('.auto-forward [data-action="autoOff"]').hidden = !config.id && !config.unavailable && !config.checking;
+    $('.auto-forward [data-action="autoChoose"]').textContent = config.id ? "Đổi người nhận" : "Chọn người nhận";
+}
 function status() {
+    autoStatus();
     $("#mode").textContent = real ? (state.live ? "Đã kết nối" : "Chưa kết nối") : "Chế độ dùng thử";
     $("#mode").className = real && state.live ? "online" : "";
     $("#auth").innerHTML = real ? icon("log-out") + "Đăng xuất" : icon("qr-code") + "Đăng nhập Zalo";
@@ -1163,6 +1196,45 @@ async function act(a, id = "") {
             break;
         case "friends":
             return chooseFriend();
+        case "autoChoose":
+            return chooseFriend(null, true);
+        case "autoTo": {
+            const name = contacts.get("u" + id);
+            if (!real || !name || !forwarding?.automatic || modal !== "friends") return;
+            forwarding.recipient = { id, name };
+            open(
+                "Bật chuyển tiếp tự động?",
+                "<p>Máy chủ sẽ gửi tất cả tin nhắn văn bản cá nhân mới đến <b>" +
+                    esc(name) +
+                    "</b> (ID " +
+                    esc(id) +
+                    "), kèm tên người gửi và giờ Việt Nam.</p><p>Tin có thể chứa thông tin riêng tư. Bỏ qua tin nhóm, tin bạn gửi và tin từ người nhận này. Cài đặt vẫn có hiệu lực khi đóng trình duyệt và khi đăng nhập lại tài khoản này.</p>" +
+                    btn("autoOn", "Bật chuyển tiếp", "", "primary wide") +
+                    btn("close", "Hủy", "", "link"),
+                "auto",
+            );
+            break;
+        }
+        case "autoOn":
+        case "autoOff": {
+            if (!real || (a === "autoOn" && (modal !== "auto" || !forwarding?.recipient))) return;
+            const key = state.key;
+            const target = a === "autoOn" ? forwarding.recipient.id : null;
+            busy = true;
+            try {
+                await api("autoForward", { id: target, key });
+                if (key !== state.key) return;
+                close();
+                toast(target ? "Đã bật chuyển tiếp tự động" : "Đã tắt chuyển tiếp tự động");
+                await poll();
+            } catch {
+                close();
+                toast("Chưa xác nhận được thay đổi. Hãy kiểm tra lại trạng thái.");
+            } finally {
+                busy = false;
+            }
+            break;
+        }
         case "forward": {
             const source = messages.find((m) => m.forwardId === id && !m.group && thread(m) === active);
             if (!source) return toast("Tin nhắn này đã hết hạn trong hộp thư.");

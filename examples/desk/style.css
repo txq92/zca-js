@@ -1167,3 +1167,16 @@ p {
     width: 14px;
     height: 14px;
 }
+.auto-forward {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+    margin-bottom: 16px;
+    padding: 14px 18px;
+}
+.auto-forward small {
+    display: block;
+    margin-top: 4px;
+    overflow-wrap: anywhere;
+}

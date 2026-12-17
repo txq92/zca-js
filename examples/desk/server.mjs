@@ -1,3 +1,4 @@
+import { autoForward } from "./auto-forward.mjs";
 import { createQueue, send, validate } from "./schedule.mjs";
 import { createServer } from "node:http";
 import { formatForward } from "./forward.js";
@@ -43,6 +44,29 @@ function record(s, m) {
     s.messages.sort((a, b) => a.time - b.time);
     if (s.messages.length > 600) s.messages.shift();
     s.revision++;
+    return item;
+}
+async function loadFriends(s) {
+    const friends = await s.api.getAllFriends();
+    s.friends = new Map();
+    for (const friend of friends) {
+        const id = String(friend.userId);
+        if (/^\d+$/.test(id) && id !== String(s.api.getOwnId())) {
+            s.friends.set(id, friend.displayName || friend.zaloName || id);
+        }
+    }
+    return s.friends;
+}
+async function deliver(s, id, message) {
+    const result = await s.api.forwardMessage({ message }, [id], ThreadType.User);
+    const sent = result.success?.[0];
+    if (!sent?.msgId || result.fail?.length) throw Error("Forward not confirmed");
+    record(s, {
+        threadId: id,
+        type: ThreadType.User,
+        isSelf: true,
+        data: { msgId: sent.msgId, content: message, ts: Date.now(), dName: s.name },
+    });
 }
 
 async function refresh(s) {
@@ -105,7 +129,17 @@ async function login(s) {
             })
             .catch(() => {});
         const l = api.listener;
-        l.on("message", (m) => record(s, m));
+        s.auto = autoForward(
+            dataDir,
+            String(api.getOwnId()),
+            () => s === session && s.live && s.stage === "ready",
+            (id, item) => deliver(s, id, formatForward(item, s.name)),
+        );
+        void s.auto.restore(() => loadFriends(s));
+        l.on("message", (m) => {
+            const item = record(s, m);
+            if (item && Number(m.data.ts) > 0 && (m.data.msgId || m.data.cliMsgId)) s.auto.receive(item);
+        });
         l.on("old_messages", (ms) => ms.forEach((m) => record(s, m)));
         l.on("error", () => {
             s.warning = "Có lỗi khi nhận tin nhắn.";
@@ -148,12 +182,13 @@ async function action(name, b) {
             loading,
             live,
             busy,
+            autoForward: stage === "ready" ? s.auto.state() : undefined,
             jobs: queue.list(owner(s)),
             templates: stage === "ready" ? s.templates.list() : [],
             ...(changed ? { groups: s.groups, messages: s.messages } : {}),
         };
     }
-    if (b.key !== s.key || s.busy) throw Error();
+    if (b.key !== s.key || (s.busy && name !== "autoForward")) throw Error();
     if (name === "draft") return queue.draft(owner(s), b.id);
     if (name === "stagePhotos") {
         if (!Array.isArray(b.photos) || b.photos.length !== 10) throw Error();
@@ -204,15 +239,12 @@ async function action(name, b) {
         s.templates.remove(b);
         return {};
     }
+    if (name === "autoForward") {
+        s.auto.configure(b.id, s.friends);
+        return {};
+    }
     if (name === "friends") {
-        const friends = await s.api.getAllFriends();
-        s.friends = new Map();
-        for (const friend of friends) {
-            const id = String(friend.userId);
-            if (/^\d+$/.test(id) && id !== String(s.api.getOwnId())) {
-                s.friends.set(id, friend.displayName || friend.zaloName || id);
-            }
-        }
+        await loadFriends(s);
         return { friends: Array.from(s.friends, ([id, name]) => ({ id, name })) };
     }
     if (name === "forward") {
@@ -220,15 +252,7 @@ async function action(name, b) {
         if (!source || !s.live || !s.friends?.has(b.id) || source.thread === b.id) throw Error("Invalid forward");
         const message = formatForward(source, s.name);
         if (message !== b.preview) throw Error("Forward preview changed");
-        const result = await s.api.forwardMessage({ message }, [b.id], ThreadType.User);
-        const sent = result.success?.[0];
-        if (!sent?.msgId || result.fail?.length) throw Error("Forward not confirmed");
-        record(s, {
-            threadId: b.id,
-            type: ThreadType.User,
-            isSelf: true,
-            data: { msgId: sent.msgId, content: message, ts: Date.now(), dName: s.name },
-        });
+        await deliver(s, b.id, message);
         return {};
     }
     if (name === "direct") {
