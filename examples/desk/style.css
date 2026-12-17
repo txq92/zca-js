@@ -1158,3 +1158,12 @@ p {
     white-space: nowrap;
     padding: 11px;
 }
+.msg .forward {
+    margin: 5px 0 0 auto;
+    padding: 3px 0;
+    font-size: 12px;
+}
+.msg .forward svg {
+    width: 14px;
+    height: 14px;
+}

@@ -1,5 +1,6 @@
 /* global document, indexedDB, Image, FileReader */
 import icons from "./icons.js";
+import { formatForward } from "./forward.js";
 import { normalizeRule, nextAt, intervalTimes } from "./recurrence.js";
 const $ = (s) => document.querySelector(s);
 const icon = (n) => '<svg aria-hidden="true" viewBox="0 0 24 24">' + icons[n] + "</svg>";
@@ -73,6 +74,7 @@ function open(title, html, kind = "") {
     if (!dialog.open) dialog.showModal();
 }
 function close() {
+    forwarding = null;
     dialog.close();
     modal = "";
 }
@@ -533,9 +535,13 @@ const thread = (m) => (m.group ? "g" : "u") + m.thread;
 const contacts = new Map(),
     replies = new Map(),
     sending = new Set();
-async function chooseFriend() {
+let forwarding = null;
+async function chooseFriend(source = null) {
+    const request = { source };
+    forwarding = request;
+    const title = source ? "Chọn một bạn để chuyển tiếp" : "Nhắn tin cá nhân";
     const key = state.key;
-    open("Nhắn tin cá nhân", "<p>Đang tải bạn bè…</p>", "friends");
+    open(title, "<p>Đang tải bạn bè…</p>", "friends");
     let friends;
     try {
         friends = real
@@ -545,12 +551,13 @@ async function chooseFriend() {
                   { id: "sample2", name: "Quốc Bảo" },
               ];
     } catch {
-        if (modal === "friends") open("Bạn bè", "<p>Chưa tải được danh sách bạn bè. Hãy thử lại.</p>");
+        if (forwarding === request && modal === "friends")
+            open("Bạn bè", "<p>Chưa tải được danh sách bạn bè. Hãy thử lại.</p>");
         return;
     }
-    if (key !== state.key || modal !== "friends") return;
+    if (key !== state.key || modal !== "friends" || forwarding !== request) return;
     open(
-        "Nhắn tin cá nhân",
+        title,
         '<label class="search">' +
             icon("search") +
             '<input id="friendQuery" placeholder="Tìm tên hoặc ID bạn bè"></label><div id="friends"></div>',
@@ -558,12 +565,12 @@ async function chooseFriend() {
     );
     const search = $("#friendQuery");
     function filter() {
-        const list = friends.filter((f) => matches(f, search.value)).slice(0, 100);
+        const list = friends.filter((f) => f.id !== source?.thread && matches(f, search.value)).slice(0, 100);
         $("#friends").innerHTML =
             list
                 .map((f) =>
                     btn(
-                        "contact",
+                        source ? "forwardTo" : "contact",
                         avatar(f) +
                             '<div class="grow"><b>' +
                             esc(f.name) +
@@ -595,7 +602,15 @@ async function reply() {
     try {
         const id = target.slice(1);
         if (real) await api("direct", { id, text, key });
-        else messages.push({ thread: id, group: false, own: true, text, time: Date.now() });
+        else
+            messages.push({
+                thread: id,
+                group: false,
+                own: true,
+                text,
+                time: Date.now(),
+                forwardId: crypto.randomUUID(),
+            });
         if (state.key !== key) return;
         replies.delete(target);
         box.value = "";
@@ -710,6 +725,9 @@ function directory() {
                         new Date(m.time).toLocaleString("vi-VN") +
                         "</small>" +
                         esc(m.text) +
+                        (direct && m.forwardId
+                            ? btn("forward", "Chuyển tiếp", "arrow-right", "link forward", m.forwardId)
+                            : "") +
                         "</div>",
                 )
                 .join("") || "<p>Chưa có tin nhắn.</p>";
@@ -981,7 +999,11 @@ async function act(a, id = "") {
             if (!job) return;
             open(
                 job.status === "cancelled" ? "Xóa lịch đã hủy?" : "Xóa bản tin khỏi lịch sử?",
-                "<b>" + vn(job.at) + " · " + job.targets.length + " nhóm</b><p>" +
+                "<b>" +
+                    vn(job.at) +
+                    " · " +
+                    job.targets.length +
+                    " nhóm</b><p>" +
                     esc(job.excerpt || "Bản tin hình ảnh") +
                     (job.status === "cancelled"
                         ? "</p><p>Lịch đã hủy này sẽ bị xóa vĩnh viễn khỏi lịch sử.</p>"
@@ -1141,6 +1163,65 @@ async function act(a, id = "") {
             break;
         case "friends":
             return chooseFriend();
+        case "forward": {
+            const source = messages.find((m) => m.forwardId === id && !m.group && thread(m) === active);
+            if (!source) return toast("Tin nhắn này đã hết hạn trong hộp thư.");
+            return chooseFriend(source);
+        }
+        case "forwardTo": {
+            const name = contacts.get("u" + id);
+            if (!name || !forwarding?.source || modal !== "friends") return;
+            forwarding.recipient = { id, name };
+            forwarding.preview = formatForward(forwarding.source, real ? state.account : "Tài khoản mẫu");
+            open(
+                "Chuyển tiếp tin nhắn",
+                "<p>Đến <b>" +
+                    esc(name) +
+                    "</b> · " +
+                    esc(id) +
+                    '</p><div class="copy">' +
+                    esc(forwarding.preview) +
+                    "</div>" +
+                    btn("confirmForward", real ? "Chuyển tiếp" : "Chuyển tiếp thử", "send", "primary wide") +
+                    btn("close", "Hủy", "", "link"),
+                "forward",
+            );
+            break;
+        }
+        case "confirmForward": {
+            if (modal !== "forward" || !forwarding?.recipient) return;
+            const { source, recipient, preview } = forwarding;
+            const key = state.key;
+            busy = true;
+            open("Đang chuyển tiếp…", "<p>" + esc(recipient.name) + "</p>", "busy");
+            try {
+                if (real) await api("forward", { id: recipient.id, forwardId: source.forwardId, preview, key });
+                else
+                    messages.push({
+                        thread: recipient.id,
+                        group: false,
+                        own: true,
+                        time: Date.now(),
+                        text: preview,
+                        forwardId: crypto.randomUUID(),
+                    });
+                if (key !== state.key) return;
+                close();
+                toast((real ? "Đã chuyển tiếp đến " : "Đã mô phỏng chuyển tiếp đến ") + recipient.name);
+                if (real) await poll();
+                else directory();
+            } catch {
+                if (key === state.key)
+                    open(
+                        "Chưa xác nhận được kết quả",
+                        "<p>Kiểm tra cuộc trò chuyện với " + esc(recipient.name) + " trước khi chuyển tiếp lại.</p>",
+                    );
+            } finally {
+                busy = false;
+                status();
+            }
+            break;
+        }
         case "contact":
             if (!contacts.has("u" + id)) return;
             close();

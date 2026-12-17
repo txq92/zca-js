@@ -1,5 +1,6 @@
 import { createQueue, send, validate } from "./schedule.mjs";
 import { createServer } from "node:http";
+import { formatForward } from "./forward.js";
 import { templateStore } from "./templates.mjs";
 import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
@@ -28,6 +29,7 @@ function record(s, m) {
         id: String(d.msgId || d.cliMsgId),
         thread: String(threadId),
         group: type === ThreadType.Group,
+        forwardId: type === ThreadType.User && typeof content === "string" && content.trim() ? randomUUID() : undefined,
         own: isSelf,
         name: d.dName || "Zalo",
         time: Number(d.ts) || Date.now(),
@@ -213,6 +215,22 @@ async function action(name, b) {
         }
         return { friends: Array.from(s.friends, ([id, name]) => ({ id, name })) };
     }
+    if (name === "forward") {
+        const source = s.messages.find((m) => m.forwardId && m.forwardId === b.forwardId && !m.group);
+        if (!source || !s.live || !s.friends?.has(b.id) || source.thread === b.id) throw Error("Invalid forward");
+        const message = formatForward(source, s.name);
+        if (message !== b.preview) throw Error("Forward preview changed");
+        const result = await s.api.forwardMessage({ message }, [b.id], ThreadType.User);
+        const sent = result.success?.[0];
+        if (!sent?.msgId || result.fail?.length) throw Error("Forward not confirmed");
+        record(s, {
+            threadId: b.id,
+            type: ThreadType.User,
+            isSelf: true,
+            data: { msgId: sent.msgId, content: message, ts: Date.now(), dName: s.name },
+        });
+        return {};
+    }
     if (name === "direct") {
         const { id, text } = b;
         const known = s.friends?.has(id) || s.messages.some((m) => !m.group && m.thread === id);
@@ -257,7 +275,7 @@ async function action(name, b) {
 
 const assets = new Map([
     ["/", "index.html"],
-    ...["style.css", "app.js", "icons.js", "recurrence.js", "dalat.svg"].map((f) => ["/" + f, f]),
+    ...["style.css", "app.js", "icons.js", "recurrence.js", "forward.js", "dalat.svg"].map((f) => ["/" + f, f]),
 ]);
 const types = { html: "text/html", css: "text/css", js: "text/javascript", svg: "image/svg+xml" };
 createServer(async (req, res) => {
