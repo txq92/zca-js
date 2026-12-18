@@ -621,6 +621,7 @@ p {
 }
 #toast {
     position: fixed;
+    z-index: 6;
     bottom: 32px;
     left: 50%;
     transform: translateX(-50%);
@@ -778,9 +779,6 @@ p {
     }
     .preview {
         position: static;
-    }
-    .inbox #directory {
-        max-height: 185px;
     }
     .row {
         gap: 8px;
@@ -1179,4 +1177,112 @@ p {
     display: block;
     margin-top: 4px;
     overflow-wrap: anywhere;
+}
+.back-threads {
+    display: none;
+}
+.has-new {
+    position: relative;
+}
+.has-new::after {
+    content: "";
+    position: absolute;
+    right: 6px;
+    top: 6px;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--blue);
+    box-shadow: 0 0 0 2px white;
+}
+.inbox .row small {
+    margin-top: 3px;
+}
+.inbox .picked {
+    background: var(--pale);
+    color: var(--blue);
+}
+@media (max-width: 960px) {
+    .long-label {
+        display: none;
+    }
+}
+@media (max-width: 740px) {
+    nav button {
+        flex: 1 1 auto;
+        padding-inline: 1px;
+    }
+    .inbox #directory {
+        max-height: none;
+    }
+    .inbox article,
+    .auto-forward {
+        padding: 12px;
+    }
+    .auto-forward {
+        gap: 6px;
+        font-size: 14px;
+    }
+    .auto-forward .grow {
+        flex-basis: 135px;
+    }
+    .auto-forward button {
+        font-size: 13px;
+        padding: 10px 7px;
+    }
+    #query,
+    #reply,
+    #friendQuery,
+    .msg {
+        font-size: 16px;
+    }
+    .inbox:not(.chat-open) #conversation,
+    #conversation > small {
+        display: none;
+    }
+    body:has(.chat-open) {
+        overflow: hidden;
+    }
+    .chat-open #conversation {
+        display: flex;
+        flex-direction: column;
+        position: fixed;
+        inset: var(--chat-top, 0px) 0 auto;
+        height: var(--chat-height, 100dvh);
+        z-index: 5;
+        padding: 6px 10px max(8px, env(safe-area-inset-bottom));
+        border: none;
+        border-radius: 0;
+    }
+    #conversation h2 {
+        margin: 0;
+        gap: 8px;
+        flex-wrap: nowrap;
+    }
+    .back-threads {
+        display: flex;
+        font-size: 0;
+        width: 44px;
+        height: 44px;
+        gap: 0;
+    }
+    #feed {
+        flex: 1;
+        min-height: 0;
+        max-height: none;
+        margin-top: 6px;
+        padding: 4px 10px;
+        overscroll-behavior: contain;
+    }
+    .reply {
+        margin: 8px 0 0;
+    }
+    #reply {
+        height: 48px;
+        min-height: 48px;
+        resize: none;
+    }
+    #replySend {
+        min-height: 48px;
+    }
 }

@@ -41,7 +41,8 @@ const demoMessages = sample.map((g, i) => ({
 }));
 const pages = {
     compose: "Soạn bản tin",
-    inbox: "Tin nhắn",
+    personal: "Tin cá nhân",
+    inbox: "Tin nhóm",
     groups: "Nhóm",
     library: "Mẫu bản tin",
     schedule: "Lịch gửi",
@@ -532,6 +533,25 @@ function library() {
     );
 }
 const thread = (m) => (m.group ? "g" : "u") + m.thread;
+const openedAt = Date.now();
+const unread = new Set();
+function updateUnread() {
+    if (page === "personal" && $("#conversation")?.offsetWidth) unread.delete(active);
+    $('nav [data-page="personal"]').classList.toggle("has-new", unread.size > 0);
+}
+function sizeChat() {
+    const viewport = globalThis.visualViewport;
+    if (!viewport) return;
+    const feed = $(".chat-open #feed");
+    const follow = feed && feed.scrollHeight - feed.scrollTop - feed.clientHeight < 60;
+    const style = document.documentElement.style;
+    style.setProperty("--chat-height", viewport.height + "px");
+    style.setProperty("--chat-top", viewport.offsetTop + "px");
+    if (follow) feed.scrollTop = feed.scrollHeight;
+}
+globalThis.visualViewport?.addEventListener("resize", sizeChat);
+globalThis.visualViewport?.addEventListener("scroll", sizeChat);
+sizeChat();
 const contacts = new Map(),
     replies = new Map(),
     sending = new Set();
@@ -615,21 +635,22 @@ async function reply() {
         replies.delete(target);
         box.value = "";
         if (real) await poll();
-        if (page === "inbox") directory();
+        if (page === "personal") directory();
     } catch {
         toast("Chưa xác nhận được tin nhắn. Kiểm tra cuộc trò chuyện trước khi gửi lại.");
     } finally {
         sending.delete(target);
-        if (page === "inbox" && target === active && $("#reply")) {
+        if (page === "personal" && target === active && $("#reply")) {
             $("#reply").disabled = $("#replySend").disabled = false;
             $("#reply").value = replies.get(target) || "";
-            $("#reply").focus();
+            if ($("#reply").offsetWidth) $("#reply").focus();
         }
     }
 }
 function conversations() {
     const list = new Map();
     for (const m of messages) {
+        if (Boolean(m.group) !== (page === "inbox")) continue;
         const g = m.group && groups.find((x) => x.id === m.thread);
         const prev = list.get(thread(m));
         list.delete(thread(m));
@@ -637,9 +658,10 @@ function conversations() {
             id: thread(m),
             name: g?.name || contacts.get(thread(m)) || (!m.group && !m.own ? m.name : prev?.name || m.thread),
             last: m.text,
+            time: m.time,
         });
     }
-    if (contacts.has(active) && !list.has(active))
+    if (page === "personal" && contacts.has(active) && !list.has(active))
         list.set(active, { id: active, name: contacts.get(active), last: "Cá nhân" });
     return [...list.values()].reverse();
 }
@@ -659,9 +681,10 @@ function directory() {
                         "</div>",
                 )
                 .join("") || "<p>Chưa có nhóm phù hợp.</p>";
-    } else if (page === "inbox") {
+    } else if (page === "inbox" || page === "personal") {
         const list = conversations();
         if (!active) active = list[0]?.id;
+        updateUnread();
         $("#directory").innerHTML =
             list
                 .filter((g) => matches(g, q))
@@ -672,15 +695,24 @@ function directory() {
                             '<div class="grow"><b>' +
                             esc(g.name) +
                             "</b><small>" +
-                            (g.id.startsWith("u") ? "Cá nhân · " : "Nhóm · ") +
                             esc(g.last) +
-                            "</small></div>",
+                            "</small></div>" +
+                            (g.time
+                                ? "<small>" +
+                                  new Date(g.time).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }) +
+                                  "</small>"
+                                : ""),
                         "",
-                        "row " + (active === g.id ? "picked" : ""),
+                        "row " + (active === g.id ? "picked" : "") + (unread.has(g.id) ? " has-new" : ""),
                         g.id,
                     ),
                 )
-                .join("") || "<p>Chưa có cuộc trò chuyện.</p>";
+                .join("") ||
+            (q
+                ? "<p>Không tìm thấy cuộc trò chuyện.</p>"
+                : page === "personal"
+                  ? "<p>Tin nhắn cá nhân mới sẽ xuất hiện tại đây. Chọn Nhắn mới để bắt đầu.</p>"
+                  : "<p>Chưa có tin nhắn nhóm.</p>");
         const g = groups.find((x) => "g" + x.id === active);
         const title = g?.name || list.find((x) => x.id === active)?.name || "Tin nhắn";
         const direct = active?.startsWith("u");
@@ -689,8 +721,11 @@ function directory() {
             panel.dataset.thread = active || "";
             panel.innerHTML =
                 "<h2>" +
+                btn("backToThreads", "Quay lại", "arrow-left", "back-threads link") +
+                '<span class="grow">' +
                 esc(title) +
                 (direct ? "<small>Cá nhân · " + esc(active.slice(1)) + "</small>" : "") +
+                "</span>" +
                 (g ? btn("composeTo", "Soạn tin", "send", "link push", g.id) : "") +
                 '</h2><div id="feed"></div>' +
                 (direct
@@ -705,14 +740,22 @@ function directory() {
                 box.disabled = $("#replySend").disabled = sending.has(active);
                 box.oninput = () => replies.set(active, box.value);
                 box.onkeydown = (e) => {
-                    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+                    if (
+                        e.key === "Enter" &&
+                        !e.shiftKey &&
+                        !e.isComposing &&
+                        !globalThis.matchMedia("(pointer: coarse)").matches
+                    ) {
                         e.preventDefault();
                         if (!e.repeat) void reply();
                     }
                 };
             }
         }
-        $("#feed").innerHTML =
+        const feed = $("#feed");
+        const follow = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 60;
+        const top = feed.scrollTop;
+        feed.innerHTML =
             messages
                 .filter((m) => thread(m) === active)
                 .map(
@@ -731,18 +774,20 @@ function directory() {
                         "</div>",
                 )
                 .join("") || "<p>Chưa có tin nhắn.</p>";
-        $("#feed").scrollTop = $("#feed").scrollHeight;
+        feed.scrollTop = follow ? feed.scrollHeight : top;
     }
 }
-function navigate(p) {
+function navigate(p, target = "") {
     page = p;
+    active = target;
+    const chat = p === "personal" || p === "inbox";
     $("h1").textContent = $("#section").textContent = pages[p];
     document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("current", b.dataset.page === p));
     $("#tools").innerHTML =
         p === "compose"
             ? btn("new", "Tạo mới", "plus", "link") + btn("save", "Lưu mẫu", "bookmark", "outline")
-            : p === "inbox"
-              ? btn("friends", "Nhắn cá nhân", "message-circle", "primary")
+            : p === "personal"
+              ? btn("friends", "Nhắn mới", "plus", "primary")
               : p === "groups" && real
                 ? btn("refresh", "Đồng bộ", "refresh-cw", "outline")
                 : btn("new", "Soạn mới", "plus", "primary");
@@ -763,13 +808,13 @@ function navigate(p) {
                   : "<p>Đăng nhập Zalo để đồng bộ mẫu giữa các trình duyệt.</p>") +
               "</article>"
             : '<div class="' +
-              (p === "inbox" ? "inbox" : "") +
+              (chat ? "inbox" + (target ? " chat-open" : "") : "") +
               '"><article><label class="search">' +
               icon("search") +
               '<input id="query" placeholder="Tìm kiếm…"></label><div id="directory"></div></article>' +
-              (p === "inbox" ? '<article id="conversation"></article>' : "") +
+              (chat ? '<article id="conversation"></article>' : "") +
               "</div>";
-    if (p === "inbox" && real) {
+    if (p === "personal" && real) {
         $("#other").insertAdjacentHTML(
             "afterbegin",
             '<article class="auto-forward"><div class="grow"><b>Chuyển tiếp tự động</b><small id="autoStatus"></small></div>' +
@@ -820,11 +865,21 @@ function autoStatus() {
 }
 function status() {
     autoStatus();
-    $("#mode").textContent = real ? (state.live ? "Đã kết nối" : "Chưa kết nối") : "Chế độ dùng thử";
+    const restoring = state.stage === "restoring";
+    const failed = state.stage === "restoreError";
+    $("#mode").textContent = restoring
+        ? "Đang khôi phục…"
+        : failed
+          ? "Chưa kết nối"
+          : real
+            ? state.live
+                ? "Đã kết nối"
+                : "Chưa kết nối"
+            : "Chế độ dùng thử";
     $("#mode").className = real && state.live ? "online" : "";
     $("#auth").innerHTML = real ? icon("log-out") + "Đăng xuất" : icon("qr-code") + "Đăng nhập Zalo";
     $("#auth").dataset.action = real ? "logout" : "login";
-    $("#auth").disabled = busy || !state.key || offline;
+    $("#auth").disabled = busy || !state.key || offline || restoring;
     $("#profile").innerHTML =
         "<i>" +
         icon(real ? "monitor" : "smartphone") +
@@ -833,11 +888,16 @@ function status() {
         "</b><small>" +
         (real ? "Zalo cá nhân" : "Dữ liệu minh họa") +
         "</small></div>";
-    $("#warning").hidden = !offline && (!real || (!state.warning && state.live));
+    $("#warning").hidden = !offline && !failed && !restoring && (!real || (!state.warning && state.live));
     $("#warning").innerHTML = offline
-        ? "Không kết nối được máy chủ local."
-        : esc(state.warning || "Đang kết nối tin nhắn…") +
-          (real && !state.live ? btn("reconnect", "Kết nối lại", "", "link") : "");
+        ? "Không kết nối được máy chủ Zalo Desk."
+        : restoring
+          ? "Đang khôi phục phiên Zalo dùng chung trên máy chủ…"
+          : failed
+            ? "Chưa khôi phục được phiên Zalo. Kiểm tra mạng rồi thử lại. Nếu phiên hết hạn, chọn Đăng nhập Zalo để thay phiên đã lưu bằng mã QR mới." +
+              btn("restore", "Thử lại", "refresh-cw", "link")
+            : esc(state.warning || "Đang kết nối tin nhắn…") +
+              (real && !state.live ? btn("reconnect", "Kết nối lại", "", "link") : "");
     enable();
 }
 function qr() {
@@ -869,7 +929,11 @@ async function poll() {
     if (polling) return;
     polling = true;
     try {
-        const next = await api("state", { revision: real ? state.revision : undefined, count: state.count });
+        const next = await api("state", {
+            revision: real ? state.revision : undefined,
+            count: state.count,
+            viewingQr: modal === "qr",
+        });
         const changed = next.stage !== state.stage || next.count !== state.count || next.key !== state.key || offline;
         const switchUser = real !== (next.stage === "ready") || (real && next.key !== state.key);
         if (next.stage === "qr" && next.qr === undefined) next.qr = state.qr;
@@ -880,6 +944,13 @@ async function poll() {
         real = state.stage === "ready";
         if (page === "schedule" && jobsChanged) schedulePage();
         if (next.groups) {
+            if (real && !switchUser) {
+                const known = new Set(messages.map((m) => thread(m) + ":" + m.id));
+                for (const m of next.messages) {
+                    if (!m.group && !m.own && m.time >= openedAt && !known.has(thread(m) + ":" + m.id))
+                        unread.add(thread(m));
+                }
+            }
             groups = next.groups;
             messages = next.messages;
         }
@@ -888,6 +959,7 @@ async function poll() {
             editing = "";
             editingVersion = undefined;
             contacts.clear();
+            unread.clear();
             replies.clear();
             resetPlan();
             if (!real) {
@@ -904,11 +976,15 @@ async function poll() {
             picks();
             directory();
         }
+        updateUnread();
         if (templatesChanged) {
             if (page === "library") navigate(page);
             if (modal === "templates") open("Mẫu bản tin", library(), "templates");
         }
-        if (!real && changed && (modal === "qr" || ["qr", "confirm", "waiting"].includes(state.stage))) qr();
+        if (!real && changed && modal === "qr") {
+            if (["qr", "confirm", "waiting", "error"].includes(state.stage)) qr();
+            else close();
+        }
         status();
     } catch {
         offline = true;
@@ -924,20 +1000,24 @@ async function act(a, id = "") {
     if (busy) return;
     switch (a) {
         case "close": {
-            const cancel = modal === "qr" && !real;
             close();
-            if (cancel) await api("logout");
             break;
         }
+        case "restore":
+            await api("restore");
+            await poll();
+            break;
         case "login":
             await api("login");
+            if (!real) open("Đăng nhập Zalo", "<p>Đang lấy mã QR…</p>", "qr");
             await poll();
+            if (!real && modal === "qr" && ["qr", "confirm", "waiting", "error"].includes(state.stage)) qr();
             break;
         case "logout":
             open(
                 "Đăng xuất Zalo",
-                "<p>Ngắt kết nối và xóa tin nhắn trong bộ nhớ? Mẫu và lịch đã lưu vẫn còn. Lịch chờ sẽ chạy nếu bạn đăng nhập lại đúng tài khoản trước giờ gửi.</p>" +
-                    btn("exit", "Đăng xuất", "log-out", "primary"),
+                "<p>Đăng xuất trên tất cả thiết bị và xóa phiên Zalo đã lưu trên máy chủ? Đóng trang nếu bạn chỉ muốn rời thiết bị này. Mẫu và lịch vẫn được giữ lại.</p>" +
+                    btn("exit", "Đăng xuất tất cả", "log-out", "primary"),
             );
             break;
         case "exit":
@@ -1297,16 +1377,23 @@ async function act(a, id = "") {
         case "contact":
             if (!contacts.has("u" + id)) return;
             close();
-            active = "u" + id;
-            navigate("inbox");
+            navigate("personal", "u" + id);
             $("#reply").focus();
             break;
         case "reply":
             return reply();
+        case "backToThreads":
+            $(".inbox").classList.remove("chat-open");
+            break;
         case "thread":
         case "chat":
-            active = a === "chat" ? "g" + id : id;
-            navigate("inbox");
+            if (a === "chat") navigate("inbox", "g" + id);
+            else {
+                active = id;
+                $(".inbox").classList.add("chat-open");
+                directory();
+                $("#feed").scrollTop = $("#feed").scrollHeight;
+            }
             if (real && groups.some((g) => "g" + g.id === active)) {
                 try {
                     await api("history", { id: active.slice(1) });

@@ -3,6 +3,7 @@ import { createQueue, send, validate } from "./schedule.mjs";
 import { createServer } from "node:http";
 import { formatForward } from "./forward.js";
 import { templateStore } from "./templates.mjs";
+import { sessionStore } from "./session.mjs";
 import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { Zalo, ThreadType, LoginQRCallbackEventType as Event } from "zca-js";
@@ -12,6 +13,7 @@ const bindAddress = process.env.DESK_BIND || "127.0.0.1";
 const publicUrl = new URL(process.env.DESK_ORIGIN || `http://127.0.0.1:${port}`);
 const { host, origin } = publicUrl;
 const dataDir = process.env.DESK_DATA_DIR || `.dev/desk-${port}`;
+const savedSession = sessionStore(dataDir);
 function fresh() {
     return { key: randomUUID(), stage: "idle", groups: [], messages: [], revision: 0, live: false, count: 0 };
 }
@@ -94,30 +96,54 @@ async function refresh(s) {
     }
 }
 
-async function login(s) {
-    s.stage = "waiting";
+async function login(s, restore = false) {
+    s.stage = restore ? "restoring" : "waiting";
     try {
-        const api = await new Zalo({ selfListen: true, logging: false }).loginQR({}, ({ type, data, actions }) => {
-            if (s !== session) return actions?.abort();
-            s.abort = actions?.abort;
-            s.qr = null;
-            switch (type) {
-                case Event.QRCodeGenerated:
-                    if (!data.image) return actions.abort();
-                    s.qr = data.image;
-                    s.count++;
-                    s.stage = "qr";
-                    break;
-                case Event.QRCodeExpired:
-                    s.stage = "waiting";
-                    return actions.retry();
-                case Event.QRCodeScanned:
-                    s.stage = "confirm";
-                    break;
-                case Event.QRCodeDeclined:
-                    return actions.abort();
+        const client = new Zalo({ selfListen: true, logging: false });
+        let api;
+        if (restore) {
+            const saved = savedSession.read();
+            if (!saved) {
+                s.stage = "idle";
+                return;
             }
-        });
+            const { owner, ...credentials } = saved;
+            let timeout;
+            try {
+                api = await Promise.race([
+                    client.login(credentials),
+                    new Promise((_, reject) => {
+                        timeout = setTimeout(() => reject(Error("Restore timed out")), 45000);
+                    }),
+                ]);
+            } finally {
+                clearTimeout(timeout);
+            }
+            if (String(api.getOwnId()) !== owner) throw Error("Unexpected account");
+        } else {
+            api = await client.loginQR({}, ({ type, data, actions }) => {
+                if (s !== session) return actions?.abort();
+                s.abort = actions?.abort;
+                s.qr = null;
+                switch (type) {
+                    case Event.QRCodeGenerated:
+                        if (!data.image) return actions.abort();
+                        s.qr = data.image;
+                        s.count++;
+                        s.stage = "qr";
+                        break;
+                    case Event.QRCodeExpired:
+                        if (Date.now() - (s.lastQrView || 0) > 30000) return actions.abort();
+                        s.stage = "waiting";
+                        return actions.retry();
+                    case Event.QRCodeScanned:
+                        s.stage = "confirm";
+                        break;
+                    case Event.QRCodeDeclined:
+                        return actions.abort();
+                }
+            });
+        }
         if (s !== session) return;
         s.api = api;
         s.templates = templateStore(dataDir, "zalo:" + api.getOwnId());
@@ -154,11 +180,16 @@ async function login(s) {
             l.requestOldMessages(ThreadType.Group);
         });
         l.start();
+        try {
+            savedSession.save(api);
+        } catch {
+            s.sessionWarning = "Không lưu được phiên Zalo. Kiểm tra quyền ghi thư mục dữ liệu trước khi khởi động lại.";
+        }
         s.stage = "ready";
         await refresh(s);
     } catch {
         s.qr = null;
-        s.stage = "error";
+        s.stage = restore ? "restoreError" : "error";
         s.api?.listener.stop();
         s.api = null;
     }
@@ -169,6 +200,7 @@ const owner = (s) => (s.stage === "ready" ? "zalo:" + s.api.getOwnId() : "demo")
 async function action(name, b) {
     const s = session;
     if (name === "state") {
+        if (b.viewingQr && b.key === s.key) s.lastQrView = Date.now();
         const { key, stage, qr, count, name: account, revision, warning, loading, live, busy } = s;
         const changed = stage === "ready" && (b.key !== key || revision !== b.revision);
         return {
@@ -178,7 +210,7 @@ async function action(name, b) {
             count,
             account,
             revision,
-            warning,
+            warning: s.sessionWarning || warning,
             loading,
             live,
             busy,
@@ -224,10 +256,20 @@ async function action(name, b) {
         throw Error();
     }
     if (name === "logout") {
+        if (s.stage !== "ready") throw Error();
+        savedSession.clear();
         reset();
         return {};
     }
+    if (name === "restore" && s.stage === "restoreError") {
+        reset();
+        void login(session, true);
+        return {};
+    }
     if (name === "login" && s.stage !== "ready") {
+        if (["waiting", "qr", "confirm"].includes(s.stage)) return {};
+        if (!["idle", "error", "restoreError"].includes(s.stage)) throw Error();
+        savedSession.clear();
         reset();
         void login(session);
         return {};
@@ -337,6 +379,7 @@ createServer(async (req, res) => {
     }
 }).listen(port, bindAddress, () => {
     queue = createQueue(dataDir);
+    void login(session, true);
     setInterval(
         () =>
             queue.tick(owner(session), session).catch(() => {

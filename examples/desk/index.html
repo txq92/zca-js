@@ -2,7 +2,7 @@
 <html lang="vi">
     <head>
         <meta charset="utf-8" />
-        <meta name="viewport" content="width=device-width,initial-scale=1" />
+        <meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content" />
         <title>Zalo Desk · Bản tin</title>
         <link rel="stylesheet" href="/style.css" />
         <link rel="icon" href="data:," />
@@ -12,11 +12,16 @@
             <div class="brand"><span data-icon="messages-square"></span>Zalo<span>Desk</span></div>
             <small>KHÔNG GIAN LÀM VIỆC</small>
             <nav>
-                <button data-page="compose" data-icon="send">Soạn bản tin</button>
-                <button data-page="inbox" data-icon="message-circle">Tin nhắn</button>
+                <button data-page="compose" data-icon="send">
+                    <span>Soạn<span class="long-label"> bản tin</span></span>
+                </button>
+                <button data-page="personal" data-icon="message-circle">Cá nhân</button>
+                <button data-page="inbox" data-icon="messages-square">Tin nhóm</button>
                 <button data-page="groups" data-icon="users">Nhóm</button>
                 <button data-page="schedule" data-icon="history">Lịch gửi</button>
-                <button data-page="library" data-icon="bookmark">Mẫu bản tin</button>
+                <button data-page="library" data-icon="bookmark">
+                    <span>Mẫu<span class="long-label"> bản tin</span></span>
+                </button>
             </nav>
             <footer>
                 <button data-action="help" data-icon="circle-question-mark">Hướng dẫn</button>
